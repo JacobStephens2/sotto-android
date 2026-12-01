@@ -21,6 +21,8 @@ time (issue #40). Updated 2026-12-01.
       keep independent reservations for replacements
 - [x] Cover stale identities, concurrent replacements, current transfer facts,
       joining, and idempotency while retaining account-replacement rollback coverage
+- [x] Update governing docs and verify both flavors' JVM suites, Android lint,
+      screenshot goldens, and manifest permissions
 
 ## Media-button starts (issue #38)
 

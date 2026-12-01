@@ -828,21 +828,7 @@ internal class RealSyncCoordinator(
             activeNarrationJob = null
             activeDownloads.clear()
             activeUploads.clear()
-            _state.update {
-                it.copy(
-                    initialized = true,
-                    accountEmail = email,
-                    serverUrl = serverUrl,
-                    capabilities = null,
-                    syncingLibrary = false,
-                    activeDownloads = emptyMap(),
-                    activeUploads = emptySet(),
-                    authBusy = false,
-                    authStatus = null,
-                    accountSyncStatus = null,
-                    serverNarration = ServerNarrationState.Idle,
-                )
-            }
+            _state.value = SyncState(initialized = true, accountEmail = email, serverUrl = serverUrl)
             old
         }
 
@@ -858,16 +844,10 @@ internal class RealSyncCoordinator(
         activeDownloads.clear()
         activeUploads.clear()
         _state.update { cur ->
-            cur.copy(
-                accountEmail = null,
-                serverUrl = null,
-                capabilities = null,
-                syncingLibrary = false,
-                activeDownloads = emptyMap(),
-                activeUploads = emptySet(),
+            SyncState(
+                initialized = cur.initialized,
                 authBusy = authBusy,
                 authStatus = authStatus,
-                accountSyncStatus = null,
                 serverNarration = narrationState ?: cur.serverNarration,
             )
         }

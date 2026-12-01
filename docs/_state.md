@@ -17,6 +17,18 @@ Library, coordinator, and publication interfaces. It retained the old-account
 Room and file rollback barriers and exercised separate progress and results
 for a same-filename replacement.
 
+Final verification passed with 188 `local` and 230 `sync` JVM tests, with
+seven screenshot comparisons per flavor and zero test failures or skips. Both
+Android lint checks passed with zero errors (30 `local`, 32 `sync` warnings).
+Both debug APKs built. `aapt dump permissions` confirmed that `local` has no
+network permissions and `sync` adds only `INTERNET`. The first `sync` run
+failed at the existing `NarrationCommandsTest` foreground-notification check.
+That test passed in the full retry and in the final run after Standards review.
+
+```sh
+ANDROID_HOME="$HOME/Android/Sdk" ./gradlew --max-workers=1 lintLocalDebug lintSyncDebug testLocalDebugUnitTest testSyncDebugUnitTest assembleLocalDebug assembleSyncDebug -Proborazzi.record=false -Proborazzi.verify=true --console=plain
+```
+
 2026-11-25: Issue #38 stops `NarrationService` from forwarding a media-button
 start unless the intent carries the active session URI, or the caller is still
 inside a binder transaction and is this app (`Binder.getCallingUidOrThrow()`
