@@ -160,8 +160,10 @@ class SyncUiTest {
 
             // Tap server-only item -> coordinator shows download progress even across Activity recreate().
             val dlGate = CompletableDeferred<Result<Unit>>()
-            fake.nextDownload = {
-                fake.setDownloadPct("srv-1", 45)
+            val originalIdentity = OrationIdentity(row.id, row.createdAt)
+            fake.nextDownload = { requested ->
+                assertEquals(originalIdentity, requested)
+                fake.setDownloadPct(requested, 45)
                 dlGate.await()
             }
             compose.onNodeWithText("Server Book").performClick()
@@ -178,15 +180,36 @@ class SyncUiTest {
             compose.waitForIdle()
             assertEquals(1, fake.downloadCalls.get())
 
-            dlGate.complete(Result.success(Unit))
-            fake.clearDownload("srv-1")
+            val replacement = row.copy(title = "Replacement Book", createdAt = 2_000L)
+            runBlocking(Dispatchers.IO) { SottoDatabase.open(app).orations().update(replacement) }
             compose.waitUntil(3_000) {
-                compose.onAllNodesWithText("Downloading · 45%").fetchSemanticsNodes().isEmpty()
+                compose.onAllNodesWithText("Replacement Book").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Downloading · 45%").assertDoesNotExist()
+            val replacementIdentity = OrationIdentity(replacement.id, replacement.createdAt)
+            val replacementGate = CompletableDeferred<Result<Unit>>()
+            fake.nextDownload = { requested ->
+                assertEquals(replacementIdentity, requested)
+                fake.setDownloadPct(requested, 60)
+                replacementGate.await()
+            }
+            compose.onNodeWithText("Replacement Book").performClick()
+            compose.waitForIdle()
+            assertEquals("Replacement tap should start its own download", 2, fake.downloadCalls.get())
+            compose.onNodeWithText("Downloading · 60%").assertIsDisplayed()
+            compose.onNodeWithText("Downloading · 45%").assertDoesNotExist()
+
+            dlGate.complete(Result.success(Unit))
+            replacementGate.complete(Result.success(Unit))
+            fake.clearDownload(originalIdentity)
+            fake.clearDownload(replacementIdentity)
+            compose.waitUntil(3_000) {
+                compose.onAllNodesWithText("Downloading · 60%").fetchSemanticsNodes().isEmpty()
             }
 
             // A failing download on the active Activity surfaces a Download failed Toast.
             fake.nextDownload = { Result.failure(IOException("network dropped")) }
-            compose.onNodeWithText("Server Book").performClick()
+            compose.onNodeWithText("Replacement Book").performClick()
             compose.waitForIdle()
             ShadowLooper.idleMainLooper()
             assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Download failed: network dropped"))
@@ -386,7 +409,7 @@ class SyncUiTest {
         fun subscriptionCount(): Int = _state.subscriptionCount.value
 
         var nextSyncResult: suspend () -> Result<String> = { Result.success("Synced: 0 new from server, 0 renamed here, 0 renamed there") }
-        var nextDownload: suspend (OrationEntity) -> Result<Unit> = { Result.success(Unit) }
+        var nextDownload: suspend (OrationIdentity) -> Result<Unit> = { Result.success(Unit) }
         var nextUpload: suspend () -> Result<String> = { Result.success("Uploaded") }
         var narrateIdToReturn: String = "req-default"
         val downloadCalls = AtomicInteger(0)
@@ -409,12 +432,12 @@ class SyncUiTest {
             _state.update { it.copy(syncingLibrary = false, accountSyncStatus = msg) }
         }
 
-        fun setDownloadPct(id: String, pct: Int) {
-            _state.update { it.copy(activeDownloads = it.activeDownloads + (id to pct)) }
+        fun setDownloadPct(identity: OrationIdentity, pct: Int) {
+            _state.update { it.copy(activeDownloads = it.activeDownloads + (identity to pct)) }
         }
 
-        fun clearDownload(id: String) {
-            _state.update { it.copy(activeDownloads = it.activeDownloads - id) }
+        fun clearDownload(identity: OrationIdentity) {
+            _state.update { it.copy(activeDownloads = it.activeDownloads - identity) }
         }
 
         fun setUploading(oration: OrationEntity, uploading: Boolean) {
@@ -464,9 +487,9 @@ class SyncUiTest {
             return res
         }
 
-        override suspend fun download(oration: OrationEntity): Result<Unit> {
+        override suspend fun download(identity: OrationIdentity): Result<Unit> {
             downloadCalls.incrementAndGet()
-            return nextDownload(oration)
+            return nextDownload(identity)
         }
 
         override suspend fun upload(orationId: String, expectedCreatedAt: Long): Result<String> {

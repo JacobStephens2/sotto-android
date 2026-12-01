@@ -35,17 +35,28 @@ class DownloadedPublicationTest {
     @Test
     fun `preparation rereads identity target and availability without changing artifacts`() {
         val publication = publication()
+        val original = OrationIdentity("remote", 10)
         assertEquals(DownloadPreparation.Rejected(DownloadRejection.MISSING),
-            publication.prepareDownload("remote", "essay.aac"))
-        val row = seed()
+            publication.prepareDownload(original))
+        val row = seed().copy(createdAt = 11, audioBytes = 420, title = "Replacement")
+        db.orations().update(row)
+        val replacement = OrationIdentity(row.id, row.createdAt)
         assertEquals(DownloadPreparation.Rejected(DownloadRejection.CHANGED_TARGET),
-            publication.prepareDownload(row.id, "changed.aac"))
-        assertTrue(publication.prepareDownload(row.id, "essay.aac") is DownloadPreparation.Ready)
+            publication.prepareDownload(original))
+        val prepared = publication.prepareDownload(replacement) as DownloadPreparation.Ready
+        assertEquals("essay.aac", prepared.serverName)
+        assertEquals(420L, prepared.audioBytes)
+        assertEquals("Replacement", prepared.title)
         val saved = row.copy(downloaded = true, audioBytes = 4)
         db.orations().update(saved)
         finalFile("audio.aac").writeText("kept")
-        assertEquals(DownloadPreparation.AlreadyAvailable, publication.prepareDownload(row.id, "essay.aac"))
-        assertEquals(saved, db.orations().byId(row.id))
+        assertEquals(DownloadPreparation.Rejected(DownloadRejection.CHANGED_TARGET),
+            publication.prepareDownload(original))
+        assertEquals(DownloadPreparation.AlreadyAvailable, publication.prepareDownload(replacement))
+        val local = saved.copy(serverName = null)
+        db.orations().update(local)
+        assertEquals(DownloadPreparation.NotServerEntry, publication.prepareDownload(replacement))
+        assertEquals(local, db.orations().byId(row.id))
         assertEquals("kept", finalFile("audio.aac").readText())
         assertTrue(db.joblog().recent().isEmpty())
     }
@@ -397,7 +408,7 @@ class DownloadedPublicationTest {
         OrationPublication(db, root, DurableSourcePublisher, stagedFiles = adapter)
 
     private fun attempt(publication: OrationPublication) =
-        (publication.prepareDownload("remote", "essay.aac") as DownloadPreparation.Ready).attempt
+        (publication.prepareDownload(OrationIdentity("remote", 10)) as DownloadPreparation.Ready).attempt
 
     private fun stage(text: String) = File(files, "staging/${serial.incrementAndGet()}").also {
         it.parentFile!!.mkdirs()

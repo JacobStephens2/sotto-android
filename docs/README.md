@@ -45,7 +45,7 @@ start with `app/`.
 | Shared ordinary/gate source, lifecycle, chunk metadata, sink closure, and outcomes | `engine/narrate/OrationNarration.kt` |
 | Durable chunk execution and resume | `engine/narrate/NarrationEngine.kt` |
 | Oration rows, queue order, recovery, and migration | `engine/store/Db.kt` |
-| Source/gate creation, download attempts, final-file rollback, removal, and orphan cleanup | `engine/store/OrationPublication.kt` |
+| Source/gate creation, download preparation and publication, final-file rollback, removal, and orphan cleanup | `engine/store/OrationPublication.kt` |
 | Audio append, truncate, and fsync | `engine/store/FileAudioSink.kt` |
 | Manual process-wide wiring and managed production model | `shell/service/NarrationCoordinatorProvider.kt` |
 | Android media resources, attachment, and command delegation | `shell/service/NarrationService.kt` |
@@ -54,7 +54,8 @@ start with `app/`.
 | Media3 output and application-scoped position FIFO | `shell/playback/PlaybackOutput.kt`, `shell/playback/PlaybackPersistence.kt` |
 | Drop-cap read-along text rendering | `shell/ui/DropCapText.kt` |
 | Non-exported in-app command routing | `shell/service/InAppNarrationService.kt` |
-| Live Library action sheet and explicit upload entry | `shell/ui/SottoActivity.kt`, `shell/sync/SyncCoordinator.kt` |
+| Library action sheet, upload and download entry, and progress by identity | `shell/ui/SottoActivity.kt`, `shell/sync/SyncCoordinator.kt` |
+| Download reservations, progress, and staging | `app/src/sync/kotlin/page/stephens/sotto/shell/sync/RealSyncCoordinator.kt` |
 | Upload admission, name reservation, and completion | `app/src/sync/kotlin/page/stephens/sotto/shell/sync/RealSyncCoordinator.kt`, `engine/store/Db.kt` |
 | Typed Lab requests and measurements | `engine/narrate/Diagnostics.kt`, `engine/narrate/DiagnosticExecution.kt`, `spike/MainActivity.kt` |
 
@@ -93,6 +94,10 @@ explicit upload admission behind its identity interface. Start with
 `SyncUiTest` for the rendered sheet as Room and progress change, and
 `SyncCoordinatorTest` for admission, transfer sharing, and completion against
 real Room and files.
+Issue #40 uses that same identity for Library downloads. Start with `SyncUiTest`
+for replacement taps and progress across recreation, `SyncCoordinatorTest` for
+joining and distinct reservations across replacement, and
+`DownloadedPublicationTest` for authoritative Room preparation and finalization.
 
 ## Deliberately skipped
 

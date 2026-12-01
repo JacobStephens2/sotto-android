@@ -89,8 +89,16 @@ PUT with `If-None-Match: *`, 413 too large, 429 rate-limited.
   its Oration row. Audio content is immutable per name - re-upload replaces.
 - **Pull**: single-flight library reconciliation pulls server entries; unknown
   remote entries insert as SERVER_ONLY (metadata only) without duplicating rows
-  under concurrent syncs; user downloads on demand, staged under
-  `filesDir/sync-staging/` outside `orations/`.
+  under concurrent syncs.
+- **Download**: the user taps a server-only Oration. The client admits by local
+  ID and creation time and uses the current Room filename and byte estimate.
+  A stale identity is rejected before staging or requesting the file, even when
+  the replacement uses the same filename. A matching downloaded server entry
+  succeeds without a transfer or another downloaded log. Same-session requests
+  for the same active Oration share staging under `filesDir/sync-staging/`,
+  progress, and result. A replacement has its own reservation. Publication
+  validates the current row, server target, removal generation, and caller
+  validity before committing audio, its actual byte count, and the downloaded log.
 - **Push**: The Library offers explicit upload for a connected account and a
   downloaded COMPLETE/STOPPED Oration without `serverName`. The coordinator
   admits uploads by ID and expected creation time, using the title and metadata

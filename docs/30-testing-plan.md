@@ -46,6 +46,9 @@
   rows, log counts, and outcomes for both publication/deletion orders, sweep
   versus live publication, failure versus a waiting newer attempt, stale targets,
   availability, and late publication after removal plus same-ID recreation.
+  Prepare a same-ID, same-filename replacement by both creation times. Assert
+  rejection for the old identity, current transfer facts for the replacement,
+  and idempotent success only for the matching downloaded server entry.
   Inject partial audio, post-audio/source promotion, and fsync faults, and a
   SQLite trigger rejecting the downloaded log. Preserve preceding finals and
   unrelated files, actual byte length, optional source, and `updatedAt`.
@@ -85,13 +88,17 @@
     fencing, `401` auto-disconnect without clobbering newer sessions,
     single-flight sync coalescing, remote LWW rename surviving frequent playhead
     ticks, external `sync-staging` survival across `sweepOrphans()`, deletion
-    cancellation, fresh-row preparation and account-replacement publication,
-    upload admission from current Room metadata, transfer sharing and
-    reconciliation, identity-fenced linking, and bounded server narration
-    polling edge cases.
+    cancellation, identity-based download admission, current Room transfer facts,
+    duplicate joining, idempotency, and account-replacement publication. Hold an
+    old download across same-ID, same-filename replacement and assert independent
+    progress and results, with only the replacement's bytes and downloaded log
+    committed. Also cover upload admission from current Room metadata, transfer
+    sharing and reconciliation, identity-fenced linking, and bounded server
+    narration polling edge cases.
   - `SyncUiTest`: Robolectric Compose caller coverage for Account connection/sync
     across recreation and off-main disconnect, Library download progress across
-    recreation, dedupe, failure toasts, and refresh feedback, live Oration sheet
+    recreation, repeat-tap suppression, replacement taps during old progress,
+    failure toasts, and refresh feedback, live Oration sheet
     selection and upload progress with result toasts, and Confirm capability
     refresh and requestId-matched server narration across recreation.
 

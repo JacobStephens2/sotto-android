@@ -188,7 +188,7 @@ class SottoActivity : ComponentActivity() {
                     is Screen.Library -> LibraryScreen(
                         syncState = syncState,
                         onOpen = { o ->
-                            if (!o.downloaded) downloadFromServer(o)
+                            if (!o.downloaded) downloadFromServer(OrationIdentity(o.id, o.createdAt))
                             else { openOration(o); screen = Screen.Play(o.id) }
                         },
                         onAbout = { screen = Screen.About },
@@ -502,10 +502,11 @@ class SottoActivity : ComponentActivity() {
                 FoliateRule()
             } else LazyColumn(Modifier.padding(pad).fillMaxSize()) {
                 items(items, key = { it.id }) { o ->
+                    val identity = OrationIdentity(o.id, o.createdAt)
                     ListItem(
                         headlineContent = { Text(o.title) },
                         supportingContent = {
-                            val dlPct = downloads[o.id]
+                            val dlPct = downloads[identity]
                             Column {
                                 Text(if (dlPct != null) "Downloading · $dlPct%" else subtitleOf(o))
                                 if (dlPct != null)
@@ -520,7 +521,7 @@ class SottoActivity : ComponentActivity() {
                         },
                         modifier = Modifier.combinedClickable(
                             onClick = { onOpen(o) },
-                            onLongClick = { sheetSelection = OrationIdentity(o.id, o.createdAt) }),
+                            onLongClick = { sheetSelection = identity }),
                     )
                     HorizontalDivider()
                 }
@@ -553,11 +554,11 @@ class SottoActivity : ComponentActivity() {
             (if (o.serverName != null) " · synced" else "")
     }
 
-    private fun downloadFromServer(o: OrationEntity) {
+    private fun downloadFromServer(identity: OrationIdentity) {
         val s = sync ?: return
-        if (o.id in s.state.value.activeDownloads) return
+        if (identity in s.state.value.activeDownloads) return
         lifecycleScope.launch {
-            s.download(o).onFailure { t ->
+            s.download(identity).onFailure { t ->
                 if (t !is CancellationException) {
                     Toast.makeText(this@SottoActivity, "Download failed: ${t.message}", Toast.LENGTH_SHORT).show()
                 }
