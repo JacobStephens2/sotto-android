@@ -49,10 +49,13 @@ share sheet / file open / paste
   and storage failures return typed results; rollback removes only preparation
   owned by that attempt, best effort. Saved gate source wins; explicit legacy
   repair retains the row, audio, checkpoint, narration time, and existing log.
-  Download preparation rereads server-only rows and returns opaque attempts with
-  creation identity, server name, and removal generation. Finalization revalidates
-  those facts, availability, and sync's synchronous caller-validity predicate
-  before final-file mutation and inside its downloaded-row/log transaction.
+  Download preparation looks up the requested ID and creation time in Room and
+  checks both before reading the server target or returning already available.
+  For a matching server-only Oration it returns the current filename, byte
+  estimate, and title with an opaque attempt carrying identity, target, and
+  removal generation. Finalization revalidates the attempt, availability, and
+  sync's caller-validity predicate before final-file mutation and inside its
+  downloaded-row/log transaction.
   Unique backups preserve preceding audio/source; ownership is registered before
   possibly partial promotion. Pre-commit rollback restores files while holding
   the monitor; committed files survive cancellation and best-effort cleanup.
@@ -230,10 +233,16 @@ share sheet / file open / paste
   off-main `disconnect()` or matching-epoch `401`), external staging in
   `filesDir/sync-staging/` outside `orations/` (swept at startup so
   `OrationPublication.sweepOrphans()` never disturbs live transfers), active
-  `deletingIds` cancellation, ID-based download deduplication, download
-  finalization through shared Oration publication, and retained
-  `ServerNarrationState` polling live behind
+  `deletingIds` cancellation, and retained `ServerNarrationState` polling live behind
   `SyncCoordinator` across Activity recreation.
+- **Download admission** - the Library submits only the Oration's ID and
+  creation time and uses both for progress and repeat-tap suppression. The sync
+  coordinator reserves a session child before waiting for Oration publication,
+  starts it outside the sync lock, and rechecks session, deletion, and cancellation
+  after preparation. Matching active requests share a transfer and its result.
+  Replacements reserve separate staging and progress, and deletion by ID cancels
+  every active incarnation. Oration publication orders final-file writes and
+  commits the actual byte count and downloaded log together.
 - **Library action sheet** - the Library resolves the selected ID and creation
   time against its lifecycle-collected Room list. The sheet and its drafts stay
   open for updates to that Oration and close on removal or replacement. Account

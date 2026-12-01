@@ -86,6 +86,12 @@ src/testSync/  sync-flavor JVM suites (`SottoApiContractTest`,
   keep the credential mutex through commit so account changes order with
   the link and its log. Account transitions release the credential mutex
   before doing related Room work or waiting for old transfers.
+- Library download callers pass the Oration identity and use it for progress
+  and repeat-tap suppression. Reserve a retained session child under the sync
+  lock and start it outside the lock. Prepare from current Room state through
+  Oration publication in the IO child, then recheck session, deletion, and
+  cancellation before remote work. Tie progress and completion to that exact
+  reservation. Cancel every active incarnation when its ID enters `deletingIds`.
 - A stop flag belongs to a run, not an oration ID. Pending commands precede
   dispatch; retries persist QUEUED before admission succeeds; duplicates never
   clear a stopping run's flag. Pickup sorts by persisted `queuedAt`, then ID.

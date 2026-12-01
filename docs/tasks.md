@@ -10,7 +10,19 @@ unattached deletion invalidation (issue #34). Library actions follow the current
 Oration and sync admits explicit uploads by identity (issue #36). A media-button
 start is forwarded only for the active session URI, or when this app or the
 system is still the binder caller (issue #38).
-Updated 2026-11-25.
+Library download admission and progress follow the Oration's ID and creation
+time (issue #40). Updated 2026-12-01.
+
+## Library download admission (issue #40)
+
+- [x] Use the Oration's identity for Library download requests, progress, and
+      repeat-tap suppression
+- [x] Prepare the transfer from current Room state in Oration publication and
+      keep independent reservations for replacements
+- [x] Cover stale identities, concurrent replacements, current transfer facts,
+      joining, and idempotency while retaining account-replacement rollback coverage
+- [x] Update governing docs and verify both flavors' JVM suites, Android lint,
+      screenshot goldens, and manifest permissions
 
 ## Media-button starts (issue #38)
 

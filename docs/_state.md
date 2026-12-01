@@ -1,5 +1,34 @@
 # _state.md - sotto-android session handoff
 
+2026-12-01: Issue #40 makes the Library submit the Oration's ID and creation
+time for downloads. The coordinator reserves a retained session child before
+waiting for Oration publication. Preparation validates the current identity in
+Room and supplies the current server filename, byte estimate, and title. The
+coordinator rechecks the session, deletion, and cancellation before transfer.
+Matching requests join the active transfer. A replacement keeps separate
+progress and staging, including when it has the same server filename.
+Publication still owns final files, rollback, and the downloaded-row/log commit.
+
+The rendered Library regression failed before the change because tapping a
+replacement during 45% progress produced one download call instead of two.
+The stale coordinator regression made one server call instead of zero. Both
+passed after the change. The focused sync run passed 41 tests across the
+Library, coordinator, and publication interfaces. It retained the old-account
+Room and file rollback barriers and exercised separate progress and results
+for a same-filename replacement.
+
+Final verification passed with 188 `local` and 230 `sync` JVM tests, with
+seven screenshot comparisons per flavor and zero test failures or skips. Both
+Android lint checks passed with zero errors (30 `local`, 32 `sync` warnings).
+Both debug APKs built. `aapt dump permissions` confirmed that `local` has no
+network permissions and `sync` adds only `INTERNET`. The first `sync` run
+failed at the existing `NarrationCommandsTest` foreground-notification check.
+That test passed in the full retry and in the final run after Standards review.
+
+```sh
+ANDROID_HOME="$HOME/Android/Sdk" ./gradlew --max-workers=1 lintLocalDebug lintSyncDebug testLocalDebugUnitTest testSyncDebugUnitTest assembleLocalDebug assembleSyncDebug -Proborazzi.record=false -Proborazzi.verify=true --console=plain
+```
+
 2026-11-25: Issue #38 stops `NarrationService` from forwarding a media-button
 start unless the intent carries the active session URI, or the caller is still
 inside a binder transaction and is this app (`Binder.getCallingUidOrThrow()`

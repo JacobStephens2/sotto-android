@@ -36,21 +36,24 @@ class OrationPublication internal constructor(
 
     class DownloadAttempt internal constructor(
         internal val owner: OrationPublication,
-        internal val id: String,
-        internal val createdAt: Long,
+        internal val identity: OrationIdentity,
         internal val serverName: String,
         internal val generation: Long,
     )
 
-    fun prepareDownload(id: String, expectedServerName: String): DownloadPreparation = synchronized(publication) {
+    // Read admission and transfer facts together, ordered with local removal and finalization.
+    fun prepareDownload(identity: OrationIdentity): DownloadPreparation = synchronized(publication) {
         try {
-            val row = db.orations().byId(id)
+            val row = db.orations().byId(identity.id)
                 ?: return@synchronized DownloadPreparation.Rejected(DownloadRejection.MISSING)
-            if (row.serverName != expectedServerName) {
+            if (!identity.matches(row)) {
                 return@synchronized DownloadPreparation.Rejected(DownloadRejection.CHANGED_TARGET)
             }
+            val serverName = row.serverName ?: return@synchronized DownloadPreparation.NotServerEntry
             if (row.downloaded) return@synchronized DownloadPreparation.AlreadyAvailable
-            DownloadPreparation.Ready(DownloadAttempt(this, id, row.createdAt, expectedServerName, generation(id)))
+            DownloadPreparation.Ready(
+                DownloadAttempt(this, identity, serverName, generation(identity.id)), row.audioBytes, row.title,
+            )
         } catch (e: Exception) {
             if (!isStorageFailure(e)) throw e
             DownloadPreparation.StorageFailure(e)
@@ -79,7 +82,7 @@ class OrationPublication internal constructor(
         callerValid: () -> Boolean,
     ): DownloadPublication {
         val replacements = mutableListOf<Replacement>()
-        val directory = File(root, attempt.id)
+        val directory = File(root, attempt.identity.id)
         var ownsDirectory = false
         var committed = false
         return try {
@@ -150,11 +153,12 @@ class OrationPublication internal constructor(
     private fun generation(id: String) = removalGenerations[id] ?: 0L
 
     private fun validate(attempt: DownloadAttempt, callerValid: () -> Boolean): OrationEntity {
-        if (attempt.owner !== this || attempt.generation != generation(attempt.id)) {
+        val identity = attempt.identity
+        if (attempt.owner !== this || attempt.generation != generation(identity.id)) {
             throw DownloadRejected(DownloadRejection.REMOVED)
         }
-        val row = db.orations().byId(attempt.id) ?: throw DownloadRejected(DownloadRejection.MISSING)
-        if (row.createdAt != attempt.createdAt || row.serverName != attempt.serverName) {
+        val row = db.orations().byId(identity.id) ?: throw DownloadRejected(DownloadRejection.MISSING)
+        if (!identity.matches(row) || row.serverName != attempt.serverName) {
             throw DownloadRejected(DownloadRejection.CHANGED_TARGET)
         }
         if (!callerValid()) throw DownloadRejected(DownloadRejection.INVALID_CALLER)
@@ -255,8 +259,11 @@ class OrationPublication internal constructor(
 enum class DownloadRejection { MISSING, REMOVED, CHANGED_TARGET, INVALID_CALLER }
 
 sealed interface DownloadPreparation {
-    data class Ready(val attempt: OrationPublication.DownloadAttempt) : DownloadPreparation
+    data class Ready(val attempt: OrationPublication.DownloadAttempt, val audioBytes: Long, val title: String) : DownloadPreparation {
+        val serverName: String get() = attempt.serverName
+    }
     data object AlreadyAvailable : DownloadPreparation
+    data object NotServerEntry : DownloadPreparation
     data class Rejected(val reason: DownloadRejection) : DownloadPreparation
     data class StorageFailure(val cause: Exception) : DownloadPreparation
 }

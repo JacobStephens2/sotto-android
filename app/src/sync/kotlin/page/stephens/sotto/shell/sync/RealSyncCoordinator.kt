@@ -68,10 +68,10 @@ internal class RealSyncCoordinator(
         val deferred: Deferred<Result<String>>,
     )
 
-    private data class ActiveDownload(
-        val epoch: Long,
+    private class ActiveDownload(
         val job: Job,
         val deferred: Deferred<Result<Unit>>,
+        var pct: Int = 0,
     )
 
     private data class ActiveUpload(
@@ -103,8 +103,7 @@ internal class RealSyncCoordinator(
     private var activeConnectJob: Job? = null
     private var activeSync: InFlightSync? = null
     private var activeNarrationJob: Job? = null
-    private val activeDownloads = mutableMapOf<String, ActiveDownload>()
-    private val downloadPct = mutableMapOf<String, Int>()
+    private val activeDownloads = mutableMapOf<OrationIdentity, ActiveDownload>()
     private val activeUploads = mutableMapOf<String, ActiveUpload>()
 
     private val _state = MutableStateFlow(SyncState())
@@ -119,13 +118,6 @@ internal class RealSyncCoordinator(
                         val stored = runCatching { credentials.load() }.getOrNull()
                         if (stored != null) {
                             installSessionLocked(stored.serverUrl, stored.email, stored.token)
-                            _state.update {
-                                it.copy(
-                                    initialized = true,
-                                    accountEmail = stored.email,
-                                    serverUrl = stored.serverUrl,
-                                )
-                            }
                         } else {
                             _state.update { it.copy(initialized = true) }
                         }
@@ -167,20 +159,6 @@ internal class RealSyncCoordinator(
                         touchedAuth = true
                         credentials.save(SyncCredentials(normalizedServer, cleanEmail, token))
                         previousSession = installSessionLocked(normalizedServer, cleanEmail, token)
-                        _state.update {
-                            it.copy(
-                                accountEmail = cleanEmail,
-                                serverUrl = normalizedServer,
-                                capabilities = null,
-                                syncingLibrary = false,
-                                activeDownloads = emptyMap(),
-                                activeUploads = emptySet(),
-                                authBusy = false,
-                                authStatus = null,
-                                accountSyncStatus = null,
-                                serverNarration = ServerNarrationState.Idle,
-                            )
-                        }
                     }
                     previousSession?.job?.cancelAndJoin()
                     runCatching { JobLog(db.joblog(), clock).log("sync-connect", cleanEmail) }
@@ -259,45 +237,42 @@ internal class RealSyncCoordinator(
         return deferred.await()
     }
 
-    override suspend fun download(oration: OrationEntity): Result<Unit> {
+    override suspend fun download(identity: OrationIdentity): Result<Unit> {
         initDone.await()
-        val remoteName = oration.serverName
-            ?: return Result.failure(IllegalArgumentException("not a server entry"))
-        val deferred = synchronized(coordinatorLock) {
+        val entry = synchronized(coordinatorLock) {
             val session = currentSession
                 ?: return Result.failure(IllegalStateException("Not connected"))
-            if (oration.id in narrationFacts.value.deletingIds) {
+            if (identity.id in narrationFacts.value.deletingIds) {
                 return Result.failure(CancellationException("Oration is being deleted"))
             }
-            val existing = activeDownloads[oration.id]
-            if (existing != null && existing.epoch == session.epoch && existing.deferred.isActive) {
-                existing.deferred
-            } else {
-                val created = CompletableDeferred<Result<Unit>>()
-                val job = session.scope.launch {
-                    val res = runDownload(session, oration, remoteName)
-                    created.complete(res)
+            activeDownloads[identity]?.takeIf { it.deferred.isActive && !it.job.isCancelled }
+                ?: reserveDownloadLocked(session, identity)
+        }
+        // Preparation can wait for rollback under the publication monitor.
+        entry.job.start()
+        return entry.deferred.await()
+    }
+
+    private fun reserveDownloadLocked(session: Session, identity: OrationIdentity): ActiveDownload {
+        val result = CompletableDeferred<Result<Unit>>()
+        val job = session.scope.launch(start = CoroutineStart.LAZY) {
+            result.complete(runDownload(session, identity))
+        }
+        val entry = ActiveDownload(job, result)
+        activeDownloads[identity] = entry
+        publishTransferStateLocked()
+        job.invokeOnCompletion { err ->
+            synchronized(coordinatorLock) {
+                if (activeDownloads[identity] === entry) {
+                    activeDownloads.remove(identity)
+                    publishTransferStateLocked()
                 }
-                val entry = ActiveDownload(session.epoch, job, created)
-                activeDownloads[oration.id] = entry
-                downloadPct[oration.id] = 0
-                publishTransferStateLocked()
-                job.invokeOnCompletion { err ->
-                    synchronized(coordinatorLock) {
-                        if (activeDownloads[oration.id] === entry) {
-                            activeDownloads.remove(oration.id)
-                            downloadPct.remove(oration.id)
-                            publishTransferStateLocked()
-                        }
-                    }
-                    if (!created.isCompleted) {
-                        created.complete(Result.failure(err ?: CancellationException("Download cancelled")))
-                    }
-                }
-                created
+            }
+            if (!result.isCompleted) {
+                result.complete(Result.failure(err ?: CancellationException("Download cancelled")))
             }
         }
-        return deferred.await()
+        return entry
     }
 
     override suspend fun upload(orationId: String, expectedCreatedAt: Long): Result<String> {
@@ -583,43 +558,45 @@ internal class RealSyncCoordinator(
         }
     }
 
-    private suspend fun runDownload(
-        session: Session,
-        oration: OrationEntity,
-        remoteName: String,
-    ): Result<Unit> {
-        val stagingDir = File(filesDir, "$STAGING_DIR_NAME/${oration.id}-${idGenerator()}")
+    private suspend fun runDownload(session: Session, identity: OrationIdentity): Result<Unit> {
+        val transferJob = checkNotNull(coroutineContext[Job])
+        fun valid(): Boolean = synchronized(coordinatorLock) {
+            transferJob.isActive && currentSession?.epoch == session.epoch &&
+                identity.id !in narrationFacts.value.deletingIds
+        }
+        var stagingDir: File? = null
+        var failureTitle = identity.id
         return try {
-            val attempt = when (val prepared = publication.prepareDownload(oration.id, remoteName)) {
-                is DownloadPreparation.Ready -> prepared.attempt
+            val prepared = publication.prepareDownload(identity)
+            if (!valid()) throw CancellationException("Download invalidated during preparation")
+            val transfer = when (prepared) {
+                is DownloadPreparation.Ready -> prepared
                 DownloadPreparation.AlreadyAvailable -> return Result.success(Unit)
+                DownloadPreparation.NotServerEntry -> return Result.failure(IllegalArgumentException("not a server entry"))
                 is DownloadPreparation.Rejected -> throw CancellationException("Download rejected: ${prepared.reason}")
                 is DownloadPreparation.StorageFailure -> throw prepared.cause
             }
-            val total = oration.audioBytes.coerceAtLeast(1L)
+            failureTitle = transfer.title
+            stagingDir = File(filesDir, "$STAGING_DIR_NAME/${identity.id}-${idGenerator()}")
+            val total = transfer.audioBytes.coerceAtLeast(1L)
             val stagedAudio = File(stagingDir, "audio.aac")
             val stagedText = File(stagingDir, "source.md")
-            var lastPct = 0
 
-            api.downloadAudio(session.serverUrl, session.token, remoteName, stagedAudio) { read ->
+            if (!valid()) throw CancellationException("Download invalidated before audio transfer")
+            api.downloadAudio(session.serverUrl, session.token, transfer.serverName, stagedAudio) { read ->
                 val pct = ((read * 100) / total).toInt().coerceIn(0, 100)
-                if (pct != lastPct) {
-                    lastPct = pct
-                    synchronized(coordinatorLock) {
-                        if (activeDownloads[oration.id]?.epoch == session.epoch) {
-                            downloadPct[oration.id] = pct
-                            publishTransferStateLocked()
-                        }
+                synchronized(coordinatorLock) {
+                    val entry = activeDownloads[identity]
+                    if (entry?.job === transferJob && transferJob.isActive && entry.pct != pct) {
+                        entry.pct = pct
+                        publishTransferStateLocked()
                     }
                 }
             }
-            val hasText = api.downloadText(session.serverUrl, session.token, remoteName, stagedText)
+            if (!valid()) throw CancellationException("Download invalidated before source transfer")
+            val hasText = api.downloadText(session.serverUrl, session.token, transfer.serverName, stagedText)
 
-            val transferJob = coroutineContext[Job]
-            val result = publication.publishDownload(attempt, stagedAudio, stagedText.takeIf { hasText }) {
-                transferJob?.isActive == true && oration.id !in narrationFacts.value.deletingIds &&
-                    synchronized(coordinatorLock) { currentSession?.epoch == session.epoch }
-            }
+            val result = publication.publishDownload(transfer.attempt, stagedAudio, stagedText.takeIf { hasText }, ::valid)
             when (result) {
                 DownloadPublication.Published, DownloadPublication.AlreadyAvailable -> Result.success(Unit)
                 is DownloadPublication.Rejected -> throw CancellationException("Download rejected: ${result.reason}")
@@ -629,12 +606,12 @@ internal class RealSyncCoordinator(
             if (t is UnauthorizedApiException) {
                 expireSessionIfEpochMatches(session.epoch, narrationMessage = null)
             } else if (t !is CancellationException) {
-                runCatching { JobLog(db.joblog(), clock).log("error", oration.title, oration.id, "download: $t") }
+                runCatching { JobLog(db.joblog(), clock).log("error", failureTitle, identity.id, "download: $t") }
             }
             if (t is CancellationException) throw t
             Result.failure(t)
         } finally {
-            runCatching { stagingDir.deleteRecursively() }
+            runCatching { stagingDir?.deleteRecursively() }
         }
     }
 
@@ -850,8 +827,8 @@ internal class RealSyncCoordinator(
             activeSync = null
             activeNarrationJob = null
             activeDownloads.clear()
-            downloadPct.clear()
             activeUploads.clear()
+            _state.value = SyncState(initialized = true, accountEmail = email, serverUrl = serverUrl)
             old
         }
 
@@ -865,19 +842,12 @@ internal class RealSyncCoordinator(
         activeSync = null
         activeNarrationJob = null
         activeDownloads.clear()
-        downloadPct.clear()
         activeUploads.clear()
         _state.update { cur ->
-            cur.copy(
-                accountEmail = null,
-                serverUrl = null,
-                capabilities = null,
-                syncingLibrary = false,
-                activeDownloads = emptyMap(),
-                activeUploads = emptySet(),
+            SyncState(
+                initialized = cur.initialized,
                 authBusy = authBusy,
                 authStatus = authStatus,
-                accountSyncStatus = null,
                 serverNarration = narrationState ?: cur.serverNarration,
             )
         }
@@ -919,8 +889,10 @@ internal class RealSyncCoordinator(
         if (deletingIds.isEmpty()) return
         val jobsToCancel = synchronized(coordinatorLock) {
             buildList {
+                for ((identity, download) in activeDownloads) {
+                    if (identity.id in deletingIds) add(download.job)
+                }
                 for (id in deletingIds) {
-                    activeDownloads[id]?.job?.let { add(it) }
                     activeUploads[id]?.job?.let { add(it) }
                 }
             }
@@ -934,7 +906,7 @@ internal class RealSyncCoordinator(
     }
 
     private fun publishTransferStateLocked() {
-        val downloadsSnapshot = downloadPct.toMap()
+        val downloadsSnapshot = activeDownloads.mapValues { it.value.pct }
         val uploadsSnapshot = activeUploads.values.mapTo(mutableSetOf()) { it.identity }
         _state.update { it.copy(activeDownloads = downloadsSnapshot, activeUploads = uploadsSnapshot) }
     }

@@ -50,7 +50,7 @@ data class SyncState(
     val serverUrl: String? = null,
     val capabilities: ServerAccount? = null,
     val syncingLibrary: Boolean = false,
-    val activeDownloads: Map<String, Int> = emptyMap(),
+    val activeDownloads: Map<OrationIdentity, Int> = emptyMap(),
     val activeUploads: Set<OrationIdentity> = emptySet(),
     val authBusy: Boolean = false,
     val authStatus: String? = null,
@@ -66,7 +66,7 @@ interface SyncCoordinator {
     suspend fun connect(serverUrl: String, email: String, password: String): Result<String>
     suspend fun disconnect(): String
     suspend fun syncNow(): Result<String>
-    suspend fun download(oration: OrationEntity): Result<Unit>
+    suspend fun download(identity: OrationIdentity): Result<Unit>
     suspend fun upload(orationId: String, expectedCreatedAt: Long): Result<String>
     suspend fun refreshAccount(force: Boolean = false): Result<ServerAccount>
     fun narrateOnServer(text: String, voice: String, title: String): String

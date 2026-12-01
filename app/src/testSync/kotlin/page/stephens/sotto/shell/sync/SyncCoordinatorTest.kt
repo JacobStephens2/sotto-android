@@ -3,6 +3,7 @@ package page.stephens.sotto.shell.sync
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ import page.stephens.sotto.engine.store.DurableSourcePublisher
 import page.stephens.sotto.engine.store.DurableStagedFilePublisher
 import page.stephens.sotto.engine.store.StagedFilePublisher
 import page.stephens.sotto.engine.store.OrationEntity
+import page.stephens.sotto.engine.store.OrationIdentity
 import page.stephens.sotto.engine.store.SottoDatabase
 import java.io.File
 import java.io.IOException
@@ -143,7 +145,7 @@ class SyncCoordinatorTest {
 
         val dlStarted = CompletableDeferred<Unit>()
         val dlCancelled = CompletableDeferred<Unit>()
-        server.onDownloadAudio = { _, dest ->
+        server.onDownloadAudio = { _, dest, _ ->
             dest.parentFile?.mkdirs()
             dest.writeText("partial")
             dlStarted.complete(Unit)
@@ -154,9 +156,10 @@ class SyncCoordinatorTest {
             }
         }
 
-        val dlDeferred = async { coord.download(row) }
+        val identity = OrationIdentity(row.id, row.createdAt)
+        val dlDeferred = async { coord.download(identity) }
         dlStarted.await()
-        assertEquals(mapOf("dl-disconnect" to 0), coord.state.value.activeDownloads)
+        assertEquals(mapOf(identity to 0), coord.state.value.activeDownloads)
 
         val msg = coord.disconnect()
         assertEquals("Disconnected.", msg)
@@ -632,13 +635,14 @@ class SyncCoordinatorTest {
         )
         db.orations().insert(row)
         val transfers = AtomicInteger()
-        server.onDownloadAudio = { _, dest ->
+        server.onDownloadAudio = { _, dest, _ ->
             dest.parentFile!!.mkdirs()
             dest.writeText(if (transfers.incrementAndGet() == 1) "old bytes" else "new bytes")
         }
         val pool = Executors.newSingleThreadExecutor()
+        val identity = OrationIdentity(row.id, row.createdAt)
         try {
-            val old = async(Dispatchers.Default) { coord.download(row) }
+            val old = async(Dispatchers.Default) { coord.download(identity) }
             assertTrue(placed.await(5, TimeUnit.SECONDS))
             assertEquals("old bytes", File(filesDir, "orations/replacement/audio.aac").readText())
             val held = pool.submit {
@@ -650,8 +654,8 @@ class SyncCoordinatorTest {
             assertTrue(roomHeld.await(5, TimeUnit.SECONDS))
             val reconnect = async(Dispatchers.Default) { coord.connect("http://s", "new@example.com", "pw") }
             withTimeout(5_000) { coord.state.first { it.accountEmail == "new@example.com" } }
-            val newer = async(Dispatchers.Default) { coord.download(row) }
-            withTimeout(5_000) { coord.state.first { "replacement" in it.activeDownloads } }
+            val newer = async(Dispatchers.Default) { coord.download(identity) }
+            withTimeout(5_000) { coord.state.first { identity in it.activeDownloads } }
             assertFalse(newer.isCompleted)
             assertFalse(old.isCompleted)
             releasePlacement.countDown()
@@ -674,7 +678,35 @@ class SyncCoordinatorTest {
     }
 
     @Test
-    fun `stale download snapshot preserves already available bytes without transfer`() = runBlocking {
+    fun `stale download identity leaves a same-name replacement untouched`() = runBlocking {
+        val coord = buildCoordinator()
+        assertTrue(coord.connect("http://s", "a@example.com", "pw").isSuccess)
+        val previous = OrationEntity(
+            "replacement", "Previous", "COMPLETE", "af_heart", 10, null,
+            createdAt = 1, updatedAt = 1, serverName = "essay.aac", downloaded = false,
+        )
+        val current = previous.copy(title = "Current", createdAt = 2, updatedAt = 2)
+        db.orations().insert(current)
+        val audio = File(filesDir, "orations/replacement/audio.aac")
+        audio.parentFile!!.mkdirs()
+        audio.writeText("kept")
+        val calls = AtomicInteger()
+        server.onDownloadAudio = { _, dest, _ ->
+            calls.incrementAndGet()
+            dest.parentFile!!.mkdirs()
+            dest.writeText("unexpected")
+        }
+
+        val result = coord.download(OrationIdentity(previous.id, previous.createdAt))
+        assertEquals(0, calls.get())
+        assertTrue(result.exceptionOrNull() is CancellationException)
+        assertEquals("kept", audio.readText())
+        assertEquals(current, db.orations().byId(current.id))
+        assertEquals(0, db.joblog().count(current.id, "downloaded"))
+    }
+
+    @Test
+    fun `matching downloaded identity preserves already available bytes without transfer`() = runBlocking {
         val coord = buildCoordinator()
         coord.awaitInitialized()
         assertTrue(coord.connect("http://s", "a@example.com", "pw").isSuccess)
@@ -689,17 +721,106 @@ class SyncCoordinatorTest {
         audio.parentFile!!.mkdirs()
         audio.writeText("kept")
         val calls = AtomicInteger()
-        server.onDownloadAudio = { _, dest ->
+        server.onDownloadAudio = { _, dest, _ ->
             calls.incrementAndGet()
             dest.parentFile!!.mkdirs()
             dest.writeText("replacement")
         }
 
-        assertTrue(coord.download(snapshot).isSuccess)
+        assertTrue(coord.download(OrationIdentity(snapshot.id, snapshot.createdAt)).isSuccess)
         assertEquals("kept", audio.readText())
         assertEquals(current, db.orations().byId("available"))
         assertEquals(0, calls.get())
         assertEquals(0, db.joblog().count("available", "downloaded"))
+    }
+
+    @Test
+    fun `same-name replacement has independent download progress and outcome`() = runBlocking {
+        val coord = buildCoordinator()
+        assertTrue(coord.connect("http://s", "a@example.com", "pw").isSuccess)
+        val oldRow = OrationEntity(
+            "replacement", "Previous", "COMPLETE", "af_heart", 10, null,
+            audioBytes = 40, createdAt = 1, updatedAt = 1, serverName = "essay.aac", downloaded = false,
+        )
+        val newRow = oldRow.copy(title = "Current", audioBytes = 200, createdAt = 2, updatedAt = 2)
+        val oldIdentity = OrationIdentity(oldRow.id, oldRow.createdAt)
+        val newIdentity = OrationIdentity(newRow.id, newRow.createdAt)
+        db.orations().insert(oldRow)
+
+        val oldStarted = CompletableDeferred<(Long) -> Unit>()
+        val newStarted = CompletableDeferred<Unit>()
+        val releaseOld = CompletableDeferred<Unit>()
+        val releaseNew = CompletableDeferred<Unit>()
+        val stagingDirs = CopyOnWriteArrayList<File>()
+        server.onDownloadAudio = { name, dest, onBytes ->
+            assertEquals("essay.aac", name)
+            val directory = dest.parentFile!!
+            directory.mkdirs()
+            stagingDirs.add(directory)
+            if (stagingDirs.size == 1) {
+                dest.writeText("old bytes")
+                onBytes(10)
+                oldStarted.complete(onBytes)
+                releaseOld.await()
+            } else {
+                dest.writeText("new bytes")
+                onBytes(60)
+                newStarted.complete(Unit)
+                releaseNew.await()
+            }
+        }
+
+        withTimeout(5_000) {
+            val old = async { coord.download(oldIdentity) }
+            val oldProgress = oldStarted.await()
+            db.orations().update(newRow)
+            val replacement = async { coord.download(newIdentity) }
+            newStarted.await()
+            assertEquals(mapOf(oldIdentity to 25, newIdentity to 30), coord.state.value.activeDownloads)
+            oldProgress(32)
+            assertEquals(mapOf(oldIdentity to 80, newIdentity to 30), coord.state.value.activeDownloads)
+
+            releaseOld.complete(Unit)
+            assertTrue(old.await().exceptionOrNull() is CancellationException)
+            oldProgress(40)
+            assertEquals(mapOf(newIdentity to 30), coord.state.value.activeDownloads)
+            val audio = File(filesDir, "orations/replacement/audio.aac")
+            assertFalse(audio.exists())
+            assertEquals(newRow, db.orations().byId(newRow.id))
+            assertEquals(0, db.joblog().count(newRow.id, "downloaded"))
+
+            releaseNew.complete(Unit)
+            assertTrue(replacement.await().isSuccess)
+            assertEquals("new bytes", audio.readText())
+            assertEquals(newRow.copy(downloaded = true, audioBytes = 9), db.orations().byId(newRow.id))
+            assertEquals(1, db.joblog().count(newRow.id, "downloaded"))
+            assertEquals(2, stagingDirs.distinct().size)
+            assertTrue(stagingDirs.none(File::exists))
+        }
+    }
+
+    @Test
+    fun `download uses the saved server name and logs failure with the saved title`() = runBlocking {
+        val coord = buildCoordinator()
+        assertTrue(coord.connect("http://s", "a@example.com", "pw").isSuccess)
+        val row = OrationEntity(
+            "server-essay", "Original", "COMPLETE", "af_heart", 10, null,
+            createdAt = 1, updatedAt = 1, serverName = "original.aac", downloaded = false,
+        )
+        val identity = OrationIdentity(row.id, row.createdAt)
+        db.orations().insert(row)
+        db.orations().update(row.copy(serverName = "current.aac", title = "Current"))
+        val failure = IOException("network dropped")
+        server.onDownloadAudio = { name, _, _ ->
+            assertEquals("current.aac", name)
+            throw failure
+        }
+
+        assertEquals(failure, coord.download(identity).exceptionOrNull())
+        val log = db.joblog().recent().single { it.orationId == row.id && it.event == "error" }
+        assertEquals("Current", log.title)
+        assertTrue(log.detail.contains("network dropped"))
+        assertEquals(0, db.joblog().count(row.id, "downloaded"))
     }
 
     @Test
@@ -727,7 +848,7 @@ class SyncCoordinatorTest {
         val dlStarted = CompletableDeferred<Unit>()
         val releaseDl = CompletableDeferred<Unit>()
         val dlCalls = AtomicInteger(0)
-        server.onDownloadAudio = { _, dest ->
+        server.onDownloadAudio = { _, dest, _ ->
             dlCalls.incrementAndGet()
             assertFalse(dest.absolutePath.contains("/orations/"))
             dest.parentFile?.mkdirs()
@@ -737,9 +858,10 @@ class SyncCoordinatorTest {
         }
         server.onDownloadText = { _, _ -> false }
 
-        val first = async { coord.download(row) }
+        val identity = OrationIdentity(row.id, row.createdAt)
+        val first = async { coord.download(identity) }
         dlStarted.await()
-        val duplicate = async { coord.download(row) }
+        val duplicate = async(start = CoroutineStart.UNDISPATCHED) { coord.download(identity) }
         // OrationPublication.sweepOrphans must NOT disturb active staging!
         publication.sweepOrphans()
         releaseDl.complete(Unit)
@@ -779,7 +901,7 @@ class SyncCoordinatorTest {
         db.orations().insert(deletingRow)
         val started = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
-        server.onDownloadAudio = { _, dest ->
+        server.onDownloadAudio = { _, dest, _ ->
             dest.parentFile?.mkdirs()
             dest.writeText("temp")
             started.complete(Unit)
@@ -789,7 +911,7 @@ class SyncCoordinatorTest {
                 cancelled.complete(Unit)
             }
         }
-        val job = async { coord.download(deletingRow) }
+        val job = async { coord.download(OrationIdentity(deletingRow.id, deletingRow.createdAt)) }
         started.await()
         narrationFacts.value = NarrationFacts(deletingIds = setOf("o-del"))
         withTimeout(2_000) { cancelled.await() }
@@ -805,7 +927,7 @@ class SyncCoordinatorTest {
             parentFile?.mkdirs()
             writeText("keep-me")
         }
-        server.onDownloadAudio = { _, dest ->
+        server.onDownloadAudio = { _, dest, _ ->
             dest.parentFile?.mkdirs()
             dest.writeBytes(byteArrayOf(9, 9, 9))
             // Delete DB row right before download finishes so setDownloaded returns 0 rows.
@@ -816,7 +938,7 @@ class SyncCoordinatorTest {
             dest.writeText("ghost text")
             true
         }
-        val ghostRes = coord.download(ghostRow)
+        val ghostRes = coord.download(OrationIdentity(ghostRow.id, ghostRow.createdAt))
         assertTrue(ghostRes.isFailure)
         assertFalse(File(filesDir, "orations/o-ghost/audio.aac").exists())
         assertFalse(File(filesDir, "orations/o-ghost/source.md").exists())
@@ -1120,7 +1242,7 @@ class SyncCoordinatorTest {
         val renames = CopyOnWriteArrayList<Pair<String, String>>()
         val uploads = CopyOnWriteArrayList<UploadRequest>()
         var onLibrary: (suspend (String) -> List<RemoteEntry>)? = null
-        var onDownloadAudio: (suspend (String, File) -> Unit)? = null
+        var onDownloadAudio: (suspend (String, File, (Long) -> Unit) -> Unit)? = null
         var onDownloadText: (suspend (String, File) -> Boolean)? = null
         var onUpload: (suspend (String) -> Boolean)? = null
         var onJobStatus: (suspend (String) -> ServerJob)? = null
@@ -1143,7 +1265,7 @@ class SyncCoordinatorTest {
         ) {
             val hook = onDownloadAudio
             if (hook != null) {
-                hook(name, dest)
+                hook(name, dest, onBytes ?: {})
                 onBytes?.invoke(dest.length())
             } else {
                 dest.parentFile?.mkdirs()
