@@ -2,10 +2,11 @@ package page.stephens.sotto.shell.service
 
 // The exported MediaSession service must ignore in-app commands, reject
 // unauthorized MediaSession controllers, and ignore a media-button start unless
-// it carries the active session URI or this app or the system sent it.
-// Notification actions carry that URI. Delete, narrate, play, stop, and the
-// sleep timer are accepted only by the non-exported entry point the UI starts
-// (ADR-008).
+// it carries the active session URI or this app or the system sent it. The
+// session gets a random id per session so that URI cannot be forged from the
+// Media3 default id plus elapsedRealtime. Notification actions carry that URI.
+// Delete, narrate, play, stop, and the sleep timer are accepted only by the
+// non-exported entry point the UI starts (ADR-008).
 
 import android.content.ComponentName
 import android.content.Context
@@ -555,6 +556,20 @@ class NarrationCommandsTest {
     }
 
     @Test
+    fun `each narration media session gets a different random id instead of the Media3 default`() {
+        val firstId = startNarration()
+            .onGetSession(controllerInfo(context.packageName, Process.myUid(), isTrusted = false))!!.id
+        assertTrue("Session id must not be the empty Media3 default", firstId.isNotEmpty())
+        narration?.destroy()
+        narration = null
+
+        val secondId = startNarration()
+            .onGetSession(controllerInfo(context.packageName, Process.myUid(), isTrusted = false))!!.id
+        assertTrue("Session id must not be the empty Media3 default", secondId.isNotEmpty())
+        assertTrue("Session ids must differ per session", firstId != secondId)
+    }
+
+    @Test
     fun `a media-button start from another app without the session URI leaves playback running`() {
         val playing = startPlaying("foreign-media-button")
         deliverMediaButton(playing, Process.myUid() + 400, KeyEvent.KEYCODE_MEDIA_PAUSE)
@@ -589,6 +604,32 @@ class NarrationCommandsTest {
 
         assertFalse(paused)
         assertTrue(playing.player.playWhenReady)
+    }
+
+    @Test
+    fun `a media-button start forged with the default session id leaves playback running`() {
+        val playing = startPlaying("forged-default-id-media-button")
+        // Media3 builds the session URI as scheme:/<session id>/<elapsedRealtime
+        // at build>. Another app can read elapsedRealtime itself when it starts
+        // the exported service, so the session id is the only part it cannot
+        // supply. Forge the URI an attacker who guessed that timing would send
+        // if the session still used the empty default id.
+        val active = sessionUri(playing.session)
+        val forged = Uri.Builder()
+            .scheme(active.scheme)
+            .appendPath("")
+            .appendPath(active.lastPathSegment)
+            .build()
+        deliverMediaButton(playing, Process.myUid() + 403, KeyEvent.KEYCODE_MEDIA_PAUSE, forged)
+        val paused = becameTrue(1_500) { !playing.player.playWhenReady }
+
+        assertFalse(paused)
+        assertTrue(playing.player.playWhenReady)
+
+        // The active session URI still forwards, so notification actions work.
+        deliverMediaButton(playing, Process.myUid() + 403, KeyEvent.KEYCODE_MEDIA_PAUSE, active)
+        await { !playing.player.playWhenReady }
+        assertFalse(playing.player.playWhenReady)
     }
 
     @Test

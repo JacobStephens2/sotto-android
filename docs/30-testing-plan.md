@@ -163,8 +163,9 @@ internal `MediaSessionService` intents in `onGetSession`, and untrusted or
 UID-mismatched rejection across `onGetSession` and `MediaSession.Callback.onConnect`
 with notification and `InAppNarrationService` behavior retained), plus
 media-button starts (active session URI, this app, `Process.SYSTEM_UID`, a
-foreign caller, a different URI, a start with no binder caller, and the
-playback notification action),
+foreign caller, a different URI, a URI forged with the Media3 default session
+id plus the active elapsedRealtime segment, a random id that differs per
+session, a start with no binder caller, and the playback notification action),
 alongside these contracts, and independent durability/sync tests. Also verify
 closed-owner `stopForDeletion` invalidation and sleep-timer `sessionExtras` publication across
 arm, replace, cancel, expiration, and close in `OrationPlaybackTest`.

@@ -11,7 +11,19 @@ Oration and sync admits explicit uploads by identity (issue #36). A media-button
 start is forwarded only for the active session URI, or when this app or the
 system is still the binder caller (issue #38).
 Library download admission and progress follow the Oration's ID and creation
-time (issue #40). Updated 2026-12-01.
+time (issue #40). The narration media session gets a random per-session id so
+its session URI cannot be forged from the Media3 default id (issue #42).
+Updated 2026-12-02.
+
+## Random media-session id (issue #42)
+
+- [x] Build the narration `MediaSession` with a random per-session id instead
+      of the Media3 default empty id
+- [x] Cover a media-button start forged with the default id plus the active
+      elapsedRealtime segment, and per-session id randomness, in
+      `NarrationCommandsTest`; keep notification and system media controls
+- [x] Update ADR-008 plus the governing architecture, testing, and style notes
+- [x] Validate both flavors' JVM suites and Android lint
 
 ## Library download admission (issue #40)
 

@@ -122,6 +122,10 @@ share sheet / file open / paste
   `Process.myUid()`) or the system (`Process.SYSTEM_UID`). A start that arrives
   with no session URI after the platform has cleared the caller is ignored.
   Notification actions carry that URI. Any other media-button start is ignored.
+  The session is built with a random per-session id
+  (`MediaSession.Builder.setId` with a random UUID), because Media3 derives
+  that URI from the session id plus `SystemClock.elapsedRealtime()`; with the
+  default empty id another app could forge the URI by guessing that timing.
   `ExoPlayer.Builder` configures `15,000 ms` seek-back and seek-forward
   increments, and `Media3PlaybackOutput` publishes active sleep-timer state
   into `MediaSession.setSessionExtras`.

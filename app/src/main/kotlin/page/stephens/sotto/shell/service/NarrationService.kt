@@ -38,6 +38,7 @@ import page.stephens.sotto.shell.playback.OrationPlayback
 import page.stephens.sotto.shell.playback.PlaybackPersistence
 import page.stephens.sotto.shell.playback.SavedOrationPlayback
 import java.io.File
+import java.util.UUID
 
 class NarrationService : MediaSessionService() {
 
@@ -71,7 +72,11 @@ class NarrationService : MediaSessionService() {
             .setSeekBackIncrementMs(15_000L)
             .setSeekForwardIncrementMs(15_000L)
             .build()
+        // A random session id makes the session URI unguessable: Media3 builds
+        // that URI from the id plus elapsedRealtime, and the media-button check
+        // below treats the URI as proof the start came from our notification.
         val builtSession = MediaSession.Builder(this, player)
+            .setId(UUID.randomUUID().toString())
             .setCallback(sessionCallback)
             .build()
         session = builtSession
