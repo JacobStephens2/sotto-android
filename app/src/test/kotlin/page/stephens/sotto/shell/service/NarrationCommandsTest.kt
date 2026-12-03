@@ -609,11 +609,8 @@ class NarrationCommandsTest {
     @Test
     fun `a media-button start forged with the default session id leaves playback running`() {
         val playing = startPlaying("forged-default-id-media-button")
-        // Media3 builds the session URI as scheme:/<session id>/<elapsedRealtime
-        // at build>. Another app can read elapsedRealtime itself when it starts
-        // the exported service, so the session id is the only part it cannot
-        // supply. Forge the URI an attacker who guessed that timing would send
-        // if the session still used the empty default id.
+        // Media3 builds the session URI from the session id plus elapsedRealtime,
+        // which another app can read itself, so forge it with the empty default id.
         val active = sessionUri(playing.session)
         val forged = Uri.Builder()
             .scheme(active.scheme)
