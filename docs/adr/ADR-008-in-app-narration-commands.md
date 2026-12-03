@@ -33,6 +33,17 @@ seek on the playback notification keep working. Any other media-button start
 is ignored and is not passed to `MediaSessionService`. Same-UID and verified
 trusted controller access is unchanged.
 
+Random session id update (2026-12-02, issue #42):
+`NarrationService` builds its `MediaSession` with a random per-session id
+(`MediaSession.Builder.setId(UUID.randomUUID().toString())`) instead of the
+Media3 default empty id. Media3 1.4.1 builds the session URI from that id plus
+`SystemClock.elapsedRealtime()` at build time, and another app can read
+elapsedRealtime itself when it starts the exported service, so a default-id
+URI was forgeable by guessing that timing. A random id makes the URI the
+media-button check accepts unguessable. Notification actions still carry the
+active session URI, and same-UID, verified trusted, system, and this-app
+media-button access is unchanged.
+
 ## Decision
 
 Start narration, play, stop narration, the sleep timer, and delete are accepted
@@ -70,3 +81,8 @@ put on that intent.
   inside a binder transaction. A start that arrives with no session URI after
   the platform has cleared the caller is ignored. Does not rule out
   notification actions, which carry that URI.
+- Rules out building the `MediaSession` with the Media3 default empty id:
+  the session URI derived from it depends only on elapsedRealtime, which
+  another app can read, so it cannot serve as proof of a notification start.
+  A random per-session id is required; it changes on each service creation
+  and nothing in the app may depend on a stable session id.

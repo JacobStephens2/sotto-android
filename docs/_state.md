@@ -1,5 +1,49 @@
 # _state.md - sotto-android session handoff
 
+2026-12-02: Issue #42 gives the narration `MediaSession` a random
+per-session id (`MediaSession.Builder.setId(UUID.randomUUID().toString())`
+in `NarrationService.onCreate`) instead of the Media3 default empty id.
+Media3 1.4.1 builds the session URI from that id plus
+`SystemClock.elapsedRealtime()` at build time (confirmed in the 1.4.1 AAR's
+`MediaSessionImpl`), and another app can read elapsedRealtime itself when it
+starts the exported service, so the default-id URI the media-button check
+from issue #38 accepts was forgeable by guessing that timing. ADR-008's
+random session id note matches. Notification actions still carry the active
+session URI, and same-UID, verified trusted, system, and this-app
+media-button access is unchanged. No manifest, schema, model, network, or
+text-pipeline change.
+
+Before the `setId` call, both new regressions failed in
+`NarrationCommandsTest` (29 tests in that class now):
+`each narration media session gets a different random id instead of the Media3 default`
+failed with `AssertionError` at the non-empty id assertion, and
+`a media-button start forged with the default session id leaves playback running`
+failed with `AssertionError` because the forged URI (empty id plus the active
+elapsedRealtime segment) paused playback. The same focused command passes
+after the change:
+
+```sh
+ANDROID_HOME="$HOME/Android/Sdk" ./gradlew --no-daemon testLocalDebugUnitTest --tests '*NarrationCommandsTest.each narration media session gets a different random id instead of the Media3 default' --tests '*NarrationCommandsTest.a media-button start forged with the default session id leaves playback running' -Proborazzi.record=false -Proborazzi.verify=true --console=plain
+```
+
+Final verification passed with 190 `local` tests (18 suites) and 232 `sync`
+tests (21 suites), zero failures, errors, or skips, including the retained
+notification-action, system, this-app, and controller-authorization tests.
+Android lint passed with 0 errors (31 `local`, 33 `sync` warnings; none in
+the changed files). Both debug APKs built, and the `aapt dump permissions`
+guard confirmed `local` has no network permissions and `sync` adds only
+`INTERNET`. No `ktlintCheck` task exists (issue #7). The first two parallel
+full runs failed the existing foreground-notification assertion
+(`assertNotNull(notification)` after its 3-second wait) under host load
+(load average above 6 on 4 cores, the same check that flaked in the issue
+#40 entry below); the untouched base and this branch each passed the local
+suite alone, and the full serialized run below passed. No test assertion or
+timeout was changed. No hardware performance claim is made.
+
+```sh
+ANDROID_HOME="$HOME/Android/Sdk" ./gradlew --no-daemon --max-workers=1 lintLocalDebug lintSyncDebug testLocalDebugUnitTest testSyncDebugUnitTest assembleLocalDebug assembleSyncDebug -Proborazzi.record=false -Proborazzi.verify=true --console=plain
+```
+
 2026-12-01: Issue #40 makes the Library submit the Oration's ID and creation
 time for downloads. The coordinator reserves a retained session child before
 waiting for Oration publication. Preparation validates the current identity in

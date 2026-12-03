@@ -128,7 +128,10 @@ src/testSync/  sync-flavor JVM suites (`SottoApiContractTest`,
   URI, or the caller is still inside a binder transaction and is this app or
   `Process.SYSTEM_UID`. A start with no session URI and no live caller is
   ignored. Leave notification actions working; they carry that URI. Ignore
-  every other media-button start.
+  every other media-button start. Build the `MediaSession` with a random
+  per-session id (`MediaSession.Builder.setId` with a random UUID), never the
+  Media3 default empty id; Media3 derives the session URI from that id plus
+  elapsedRealtime, and nothing may depend on a stable session id.
 - Naming mirrors [the domain glossary](../GLOSSARY.md): Oration, chunk,
   Narration worker, narrate - not "track,"
   "segment," "synthesize" in user-facing or domain code. ("Synthesis" is
