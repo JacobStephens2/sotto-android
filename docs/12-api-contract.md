@@ -87,12 +87,47 @@ PUT with `If-None-Match: *`, 413 too large, 429 rate-limited.
 
 - Identity: `serverName` (the filename) is the sync key; the app stores it on
   its Oration row. Audio content is immutable per name - re-upload replaces.
-- **Pull**: list → entries unknown locally appear as SERVER_ONLY (metadata
-  only); user downloads on demand or "download all."
-- **Push**: local COMPLETE/STOPPED orations without `serverName` can be
-  uploaded; slug collision → app appends `-<6 chars of id>` (server's own
-  collision rule).
-- Renames: last-write-wins by `mtime`; titles are the only mutable field.
+- **Pull**: single-flight library reconciliation pulls server entries; unknown
+  remote entries insert as SERVER_ONLY (metadata only) without duplicating rows
+  under concurrent syncs.
+- **Download**: the user taps a server-only Oration. The client admits by local
+  ID and creation time and uses the current Room filename and byte estimate.
+  A stale identity is rejected before staging or requesting the file, even when
+  the replacement uses the same filename. A matching downloaded server entry
+  succeeds without a transfer or another downloaded log. Same-session requests
+  for the same active Oration share staging under `filesDir/sync-staging/`,
+  progress, and result. A replacement has its own reservation. Publication
+  validates the current row, server target, removal generation, and caller
+  validity before committing audio, its actual byte count, and the downloaded log.
+- **Push**: The Library offers explicit upload for a connected account and a
+  downloaded COMPLETE/STOPPED Oration without `serverName`. The coordinator
+  admits uploads by ID and expected creation time, using the title and metadata
+  from the current Room row. Same-session requests for the same in-flight
+  Oration share one transfer through its library refresh. Reconciliation
+  skips new rows for reserved names while the upload is unlinked.
+- **Upload names and linking**: upload with `If-None-Match: *` and retry on
+  `409` using `<slug>-<6 chars of id>`. At completion, the current session
+  can link only the same, still-unlinked Oration outside active deletion. The
+  link and one uploaded log commit together, ordered with account changes and
+  preserving `updatedAt`. Push rename and upload run a best-effort library
+  refresh to capture the server's `serverMtime`.
+- **Renames**: last-write-wins using `e.mtime * 1000` (ms); pulled remote
+  renames update both `title` and `updatedAt` (`mtime * 1000`) and record a
+  local `"renamed"` activity log entry. Playhead persistence (`setPlayhead`),
+  `markSynced`, and `setDownloaded` never advance `updatedAt`.
+- **Client transport and polling**: dynamic URL path segments (`jobId`,
+  `name`) are RFC 3986 percent-encoded cleanly, rejecting blank or path
+  traversal values. Error streams are always drained and closed; HTTP `401`
+  maps to a typed session-expiry error that cancels the matching session epoch
+  and clears stale credentials without disturbing a newer login. File
+  downloads verify temp-to-final renames, unlink leftover `.tmp` files in
+  `finally`, treat optional `/text` `404` as absent source, apply configurable
+  timeouts, and close active sockets promptly on coroutine cancellation. Server
+  narration polling (`ServerNarrationState`) runs on the retained coordinator
+  scope (`POST /api/v1/narrate`, `GET /api/v1/jobs/<id>`), surfacing errors on
+  `"stopped"`, `"error"` (even when `error == null`), `"done"` with null `name`,
+  unrecognized statuses, `404`/`401`, or bounded consecutive transient poll
+  failures.
 - Deletes do **not** propagate automatically in v1 - deleting locally keeps the
   server copy and vice versa. Explicit "delete on server too" affordance
   instead. Simplest honest semantics; revisit only with real pain.

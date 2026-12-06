@@ -28,8 +28,33 @@ own user separation is the boundary).
 ### S2 - Listen like a podcast
 *As a listener, I control playback without unlocking the phone.*
 
+Oration playback orders explicit choices when accepted, even if the latest
+choice has unavailable audio; unavailable audio keeps existing media intact.
+Listen-now starts saved durable audio only without a selected Oration or pending
+explicit choice. Catch-up reloads only after durable audio grows, including the
+final saved tail after narration finishes, retaining current position, speed,
+and pause intent. A seek away from the frontier wins over a pending refresh.
+Deletion clears matching playback before removal and fences stale reads/writes;
+a recreated gate remains playable. Sleep replacement/cancel and owner close
+fence pending deadlines; an accepted pause is logged locally. Listening positions
+retain identity and FIFO ordering across owner replacement without changing
+sync modification timestamps, and deleting an Oration or resetting the Lab gate
+clears cached positions even when no playback owner is attached or after it
+closes. Returning to an Oration or replacing its owner restores the latest accepted
+position even while its storage write is pending. Before a playback session loads,
+the Player screen displays the resumed position and saved duration (or 64 kbps
+byte estimate for durable local audio) rather than `0:00 / 0:00`. Transport
+mutations (seek, 15s skip, speed, active pause) affect only the matching loaded
+Oration, while tapping Play on a non-loaded Oration starts that Oration only if
+local audio is available. Sleep-timer chips stay synchronized with MediaSession
+session extras across connect, changes, expiration, and disconnect; timeline
+ticks only while loaded and playing, and read-along text updates idempotently
+without recomposing on timeline ticks or losing scroll/text state. Missing rows
+render `"Oration no longer exists"` with a Back action cleanly.
+
 - Media3 session: lock-screen and notification controls, headphone buttons,
-  15-second skip both directions, play/pause.
+  15-second skip increments (`15,000 ms`) in both directions, sleep-timer extras,
+  and play/pause.
 - Position is remembered per oration and restored on reopen (parity with the
   web app's sessionStorage behavior, but durable).
 - Playback continues with the screen off and survives Doze, because synthesis
@@ -93,7 +118,20 @@ phone and my desktop browser.*
 
 - F1: Accept `ACTION_SEND` (text), `ACTION_SEND` (stream for text files), and
   `ACTION_VIEW`/`ACTION_OPEN_DOCUMENT` for `.md`/`.txt`.
-- F2: Input cap 400 KB of text (server parity); over-limit shows a clear message.
+- F2: Document intake accepts complete text after Kotlin whitespace trimming,
+  up to 409,600 UTF-8 bytes (400 KB). Files decode malformed UTF-8 with
+  replacement and remove one initial BOM; direct text preserves its BOM.
+  Arbitrarily long surrounding whitespace is allowed; interior whitespace
+  counts toward the limit. Never accept a truncated prefix. Shared text takes
+  precedence over a shared stream. Opening, reading, validation, and closure
+  run off-main behind one validated operation, with bounded retained stream
+  text. Initial reads show a reading state; Back or leaving intake fences late
+  completion. Write prevents duplicate Continue and retains rejected text.
+  Empty, unreadable, and over-limit results explain the failure; the latter
+  names the 400 KB limit without claiming a partial byte count is the file size.
+  Restored completed screens do not repeat intake or its messages; an unfinished
+  initial read restarts in the new Activity. Intake creates no Oration, log, or
+  narration command; publication retains synchronous defensive validation.
 - F3: Chunking at sentence boundaries, ~1,000 chars per chunk (server's
   `KOKORO_CHUNK_LIMIT`), implemented as the ported `chunk()`.
 - F4: Synthesis via sherpa-onnx running Kokoro-82M int8 (ADR-002); the 7 curated

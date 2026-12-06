@@ -1,4 +1,4 @@
-# ADR-008: The `sync` flavor may ask the user's server to narrate an oration (OpenAI voices), opt-in per oration
+# ADR-011: The `sync` flavor may ask the user's server to narrate an oration (OpenAI voices), opt-in per oration
 
 Status: accepted (recorded retroactively; the feature shipped 2026-06-19 in
 13abaf5 without this ADR, contrary to constitution rule 13)

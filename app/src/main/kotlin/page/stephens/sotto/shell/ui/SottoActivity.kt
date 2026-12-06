@@ -1,12 +1,11 @@
 package page.stephens.sotto.shell.ui
 
 // Phase 3 surface (docs/03-roadmap.md): Library with detail actions (rename,
-// delete, source text, export via SAF), a Player screen over a MediaController
+// delete, source text, export via SAF), a Player screen over an OrationPlayer
 // (speed, sleep timer, 15s skips, catching-up state), voice picker with bundled
 // previews, calibrated narration estimate, and About (provenance + job log).
 // Stock Material 3 throughout (41-design-system.md).
 
-import android.content.ComponentName
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
@@ -23,19 +22,23 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -53,33 +56,47 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.Player
-import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import page.stephens.sotto.engine.store.JobLog
+import page.stephens.sotto.engine.store.CreationResult
 import page.stephens.sotto.engine.store.JobLogEntity
 import page.stephens.sotto.engine.store.OrationEntity
+import page.stephens.sotto.engine.store.OrationIdentity
 import page.stephens.sotto.engine.store.SottoDatabase
 import page.stephens.sotto.engine.text.Intake
 import page.stephens.sotto.engine.text.Titles
-import page.stephens.sotto.shell.service.NarrationService
+import page.stephens.sotto.shell.playback.OrationPlayer
+import page.stephens.sotto.shell.playback.OrationPlayerState
+import page.stephens.sotto.shell.playback.PlaybackTimeline
+import page.stephens.sotto.shell.service.InAppNarrationService
+import page.stephens.sotto.shell.service.NarrationCoordinatorProvider
+import page.stephens.sotto.shell.sync.ServerNarrationState
+import page.stephens.sotto.shell.sync.SyncCoordinatorProvider
+import page.stephens.sotto.shell.sync.SyncState
+import page.stephens.sotto.shell.sync.isEligibleForUpload
 import java.io.File
-import java.util.UUID
 
 private val VOICES = listOf(
     "af_heart" to "Heart · US female",
@@ -101,6 +118,7 @@ private val OPENAI_VOICE_LABELS = mapOf(
 
 private sealed class Screen {
     data object Library : Screen()
+    data object Reading : Screen()
     data object Compose : Screen()
     data class Confirm(val text: String) : Screen()
     data class Play(val id: String) : Screen()
@@ -108,25 +126,69 @@ private sealed class Screen {
     data object Account : Screen()
 }
 
+private val ScreenSaver = listSaver<Screen, String>(
+    save = { s ->
+        when (s) {
+            Screen.Library -> listOf("library")
+            Screen.Reading -> listOf("reading")
+            Screen.Compose -> listOf("compose")
+            is Screen.Confirm -> listOf("confirm", s.text)
+            is Screen.Play -> listOf("play", s.id)
+            Screen.About -> listOf("about")
+            Screen.Account -> listOf("account")
+        }
+    },
+    restore = { list ->
+        when (list.firstOrNull()) {
+            "reading" -> Screen.Reading
+            "compose" -> Screen.Compose
+            "confirm" -> Screen.Confirm(list.getOrElse(1) { "" })
+            "play" -> Screen.Play(list.getOrElse(1) { "" })
+            "about" -> Screen.About
+            "account" -> Screen.Account
+            else -> Screen.Library
+        }
+    },
+)
+
 class SottoActivity : ComponentActivity() {
 
     private lateinit var db: SottoDatabase
-    private val sync by lazy { page.stephens.sotto.shell.sync.Sync.provider(this) }
+    private val sync by lazy { SyncCoordinatorProvider.get(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         db = SottoDatabase.open(this)
-        val sharedIn = sharedText(intent)
         setContent {
             SottoTheme {
-                var screen by remember {
-                    mutableStateOf<Screen>(if (sharedIn != null) Screen.Confirm(sharedIn) else Screen.Library)
+                val syncState = sync?.state?.collectAsStateWithLifecycle(context = Dispatchers.Main.immediate)?.value
+                var screen by rememberSaveable(stateSaver = ScreenSaver) {
+                    mutableStateOf<Screen>(if (intent?.action in listOf(Intent.ACTION_SEND, Intent.ACTION_VIEW))
+                        Screen.Reading else Screen.Library)
                 }
                 BackHandler(enabled = screen != Screen.Library) { screen = Screen.Library }
                 when (val s = screen) {
+                    Screen.Reading -> {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("Reading document...")
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            TextButton(onClick = { screen = Screen.Library }) { Text("Back") }
+                        }
+                        LaunchedEffect(s) {
+                            withContext(Dispatchers.Main.immediate) {
+                                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                                    val result = Intake.accept(launchSource(intent))
+                                    if (screen == s && !isDestroyed) {
+                                        screen = presentIntake(result)?.let(Screen::Confirm) ?: Screen.Library
+                                    }
+                                }
+                            }
+                        }
+                    }
                     is Screen.Library -> LibraryScreen(
+                        syncState = syncState,
                         onOpen = { o ->
-                            if (!o.downloaded) downloadFromServer(o)
+                            if (!o.downloaded) downloadFromServer(OrationIdentity(o.id, o.createdAt))
                             else { openOration(o); screen = Screen.Play(o.id) }
                         },
                         onAbout = { screen = Screen.About },
@@ -134,66 +196,63 @@ class SottoActivity : ComponentActivity() {
                         onAccount = if (sync != null) ({ screen = Screen.Account }) else null,
                         onLibrary = if (sync != null) ({ refreshLibrary() }) else null)
                     is Screen.Compose -> ComposeScreen(
-                        onContinue = { text -> accepted(text)?.let { screen = Screen.Confirm(it) } },
+                        onContinue = { text ->
+                            val result = Intake.accept(Intake.Source.Text(text))
+                            if (screen == s && !isDestroyed) {
+                                presentIntake(result)?.let { screen = Screen.Confirm(it) }
+                            }
+                        },
                         onBack = { screen = Screen.Library })
-                    is Screen.Confirm -> ConfirmScreen(s.text,
+                    is Screen.Confirm -> ConfirmScreen(s.text, syncState = syncState,
                         onDone = { screen = Screen.Library })
                     is Screen.Play -> PlayerScreen(s.id, onBack = { screen = Screen.Library })
                     is Screen.About -> AboutScreen(onBack = { screen = Screen.Library })
-                    is Screen.Account -> AccountScreen(onBack = { screen = Screen.Library })
+                    is Screen.Account -> AccountScreen(syncState = syncState, onBack = { screen = Screen.Library })
                 }
             }
         }
     }
 
-    /** PRD F1: shared text, a shared text file, or a .md/.txt opened with Sotto.
-     *  Files decode leniently (Intake.read), so any encoding narrates. */
-    private fun sharedText(i: Intent?): String? {
+    private fun launchSource(i: Intent?): Intake.Source {
         val uri = when (i?.action) {
-            Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { return accepted(it) }
+            Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { return Intake.Source.Text(it) }
                 ?: IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)
             Intent.ACTION_VIEW -> i.data
-            else -> return null
-        } ?: return accepted("")
-        return readShared(uri)?.let(::accepted) ?: null.also {
+            else -> null
+        } ?: return Intake.Source.Text("")
+        val resolver = applicationContext.contentResolver
+        return Intake.Source.Stream { resolver.openInputStream(uri) }
+    }
+
+    private fun presentIntake(result: Intake.Result): String? = when (result) {
+        is Intake.Result.Accepted -> result.text
+        Intake.Result.Empty -> null.also {
+            Toast.makeText(this, "Nothing to narrate - the text was empty", Toast.LENGTH_LONG).show()
+        }
+        Intake.Result.TooLarge -> null.also {
+            Toast.makeText(this, "Too long to narrate - the limit is 400 KB",
+                Toast.LENGTH_LONG).show()
+        }
+        Intake.Result.Unreadable -> null.also {
             Toast.makeText(this, "Couldn't read that file", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun readShared(uri: Uri): String? =
-        runCatching { contentResolver.openInputStream(uri)?.use(Intake::read) }.getOrNull()
-
-    /** PRD F2 and the empty-share edge case: refuse with a clear message and
-     *  create no entry. */
-    private fun accepted(raw: String): String? = when (val c = Intake.check(raw)) {
-        is Intake.Checked.Ok -> c.text
-        Intake.Checked.Empty -> null.also {
-            Toast.makeText(this, "Nothing to narrate - the text was empty", Toast.LENGTH_LONG).show()
-        }
-        is Intake.Checked.TooLarge -> null.also {
-            Toast.makeText(this, "Too long to narrate: ${c.bytes / 1024} KB (the limit is 400 KB)",
-                Toast.LENGTH_LONG).show()
-        }
-    }
-
     private fun svc(action: String, id: String? = null, minutes: Int? = null) =
-        startService(Intent(this, NarrationService::class.java).setAction(action).apply {
-            id?.let { putExtra(NarrationService.EXTRA_ID, it) }
-            minutes?.let { putExtra(NarrationService.EXTRA_MINUTES, it) }
-        })
+        InAppNarrationService.dispatch(this, action, id, minutes)
 
     private fun openOration(o: OrationEntity) = when (o.status) {
-        "QUEUED", "STOPPED", "ERROR" -> svc(NarrationService.ACTION_NARRATE, o.id)
-        else -> svc(NarrationService.ACTION_PLAY, o.id)
+        "QUEUED", "STOPPED", "ERROR" -> svc(InAppNarrationService.ACTION_NARRATE, o.id)
+        else -> svc(InAppNarrationService.ACTION_PLAY, o.id)
     }
 
     // ---------------------------------------------------------------- Confirm
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun ConfirmScreen(text: String, onDone: () -> Unit) {
-        var title by remember { mutableStateOf(Titles.derive(text)) }
-        var voice by remember { mutableStateOf("af_heart") }
+    private fun ConfirmScreen(text: String, syncState: SyncState?, onDone: () -> Unit) {
+        var title by rememberSaveable(text) { mutableStateOf(Titles.derive(text)) }
+        var voice by rememberSaveable(text) { mutableStateOf("af_heart") }
         val words = remember(text) { text.trim().split(Regex("\\s+")).size }
         // Calibrated rate: median of this device's completed orations, else the
         // SPIKE-002 constant (the server's calibrated_rates logic, local).
@@ -206,14 +265,40 @@ class SottoActivity : ComponentActivity() {
         val estMin = (words * rate / 60).coerceAtLeast(1.0)
         // Server narration is offered only when connected to an account the server
         // lets onto the paid OpenAI backend (docs/12-api-contract.md, /api/v1/me).
-        val server by produceState<page.stephens.sotto.shell.sync.ServerAccount?>(null) {
-            value = sync?.account()?.getOrNull()
+        LaunchedEffect(sync, syncState?.accountEmail) {
+            if (sync != null && syncState?.accountEmail != null) {
+                sync?.refreshAccount(force = false)
+            }
         }
-        var onServer by remember { mutableStateOf(false) }
-        var serverPct by remember { mutableStateOf<Int?>(null) }   // non-null while a server job runs
-        var serverErr by remember { mutableStateOf<String?>(null) }
+        val server = syncState?.capabilities
+        var onServer by rememberSaveable(text) { mutableStateOf(false) }
+        var activeServerRequestId by rememberSaveable(text) { mutableStateOf<String?>(null) }
+        val activeServerState = syncState?.serverNarration?.takeIf { state ->
+            activeServerRequestId != null && state.requestIdOrNull == activeServerRequestId
+        }
+        LaunchedEffect(activeServerState) {
+            if (activeServerState is ServerNarrationState.Completed) {
+                sync?.acknowledgeServerNarration(activeServerState.requestId)
+                activeServerState.syncError?.let {
+                    Toast.makeText(
+                        this@SottoActivity,
+                        "Server narration finished, but sync failed: $it",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+                onDone()
+            }
+        }
+        val serverPct: Int? = when (activeServerState) {
+            is ServerNarrationState.Submitting -> 0
+            is ServerNarrationState.Polling -> activeServerState.pct
+            else -> null
+        }
+        val serverErr: String? = (activeServerState as? ServerNarrationState.Failed)?.message
+        var saving by remember { mutableStateOf(false) }
+        var saveError by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
-        val busy = serverPct != null
+        val busy = saving || serverPct != null
         val openaiVoices = server?.openaiVoices ?: emptyList()
 
         Scaffold(topBar = { TopAppBar(title = { Text("New oration") }) }) { pad ->
@@ -228,11 +313,22 @@ class SottoActivity : ComponentActivity() {
 
                 if (server?.mayOpenai == true && openaiVoices.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = onServer, enabled = !busy, onCheckedChange = {
-                            onServer = it
-                            voice = if (it) (openaiVoices.firstOrNull() ?: "onyx") else "af_heart"
-                        })
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .toggleable(
+                                value = onServer,
+                                enabled = !busy,
+                                role = Role.Switch,
+                                onValueChange = {
+                                    onServer = it
+                                    voice = if (it) (openaiVoices.firstOrNull() ?: "onyx") else "af_heart"
+                                },
+                            ),
+                    ) {
+                        Switch(checked = onServer, enabled = !busy, onCheckedChange = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Narrate on the server (OpenAI)", style = MaterialTheme.typography.bodyMedium)
                     }
@@ -260,7 +356,12 @@ class SottoActivity : ComponentActivity() {
                 }
 
                 Spacer(Modifier.height(12.dp))
-                if (busy) {
+                if (saving) Text("Saving oration...", style = MaterialTheme.typography.bodyMedium)
+                saveError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (serverPct != null) {
                     Text("Narrating on server · ${serverPct}%", style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator(progress = { (serverPct ?: 0) / 100f },
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
@@ -273,26 +374,44 @@ class SottoActivity : ComponentActivity() {
                 }
 
                 Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                    if (saving || serverPct != null) return@Button
                     val finalTitle = title.ifBlank { Titles.derive(text) }
-                    if (!onServer) { narrate(text, finalTitle, voice); onDone(); return@Button }
-                    val s = sync ?: return@Button
-                    scope.launch {
-                        serverErr = null; serverPct = 0
-                        val jobId = s.narrateOnServer(text, voice, finalTitle).getOrElse {
-                            serverErr = it.message ?: "could not submit"; serverPct = null; return@launch
-                        }
-                        while (true) {
-                            kotlinx.coroutines.delay(2500)
-                            val st = s.serverJobStatus(jobId).getOrNull() ?: continue
-                            serverPct = st.pct
-                            if (st.error != null) { serverErr = st.error; serverPct = null; break }
-                            if (st.status == "done" && st.name != null) {
-                                s.syncNow(); serverPct = null; onDone(); break
+                    if (!onServer) {
+                        saving = true
+                        saveError = null
+                        scope.launch {
+                            try {
+                                when (val result = withContext(Dispatchers.IO) {
+                                    NarrationCoordinatorProvider.publication(applicationContext).create(text, finalTitle, voice)
+                                }) {
+                                    is CreationResult.Created -> {
+                                        svc(InAppNarrationService.ACTION_NARRATE, result.id)
+                                        onDone()
+                                    }
+                                    CreationResult.Empty -> saveError = "Nothing to narrate - add some text and try again."
+                                    is CreationResult.TooLarge -> saveError = "Too long to narrate - the limit is 400 KB. Shorten the text and try again."
+                                    is CreationResult.StorageFailure -> saveError = "Could not save the oration. Check available storage and try again."
+                                }
+                            } finally {
+                                saving = false
                             }
                         }
+                        return@Button
                     }
+                    val s = sync ?: return@Button
+                    activeServerRequestId = s.narrateOnServer(text, voice, finalTitle)
                 }) { Text(if (onServer) "Narrate on server" else "Narrate") }
-                TextButton(onClick = onDone, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+                TextButton(
+                    onClick = {
+                        activeServerRequestId?.let { sync?.acknowledgeServerNarration(it) }
+                        onDone()
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Cancel") }
+                Spacer(Modifier.height(16.dp))
+                RubricHeader("Text")
+                Text(text, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -308,29 +427,16 @@ class SottoActivity : ComponentActivity() {
         }
     }
 
-    private fun narrate(text: String, title: String, voice: String) {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val id = UUID.randomUUID().toString()
-            File(filesDir, "orations/$id").mkdirs()
-            File(filesDir, "orations/$id/source.md").writeText(text)
-            val now = System.currentTimeMillis()
-            db.orations().insert(OrationEntity(
-                id = id, title = title, status = "QUEUED", voiceId = voice,
-                words = text.trim().split(Regex("\\s+")).size, chunksTotal = null,
-                createdAt = now, updatedAt = now))
-            JobLog(db.joblog()).log("created", title, id, "voice=$voice")
-            svc(NarrationService.ACTION_NARRATE, id)
-        }
-    }
-
     // ---------------------------------------------------------------- Library
 
     // ---------------------------------------------------------------- Compose
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun ComposeScreen(onContinue: (String) -> Unit, onBack: () -> Unit) {
-        var text by remember { mutableStateOf("") }
+    private fun ComposeScreen(onContinue: suspend (String) -> Unit, onBack: () -> Unit) {
+        var text by rememberSaveable { mutableStateOf("") }
+        var pending by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
         val words = remember(text) {
             text.trim().let { if (it.isEmpty()) 0 else it.split(Regex("\\s+")).size }
         }
@@ -340,7 +446,7 @@ class SottoActivity : ComponentActivity() {
         }) { pad ->
             Column(Modifier.padding(pad).padding(16.dp).fillMaxSize()) {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it },
+                    value = text, onValueChange = { text = it }, enabled = !pending,
                     label = { Text("Paste or type what Sotto should read") },
                     placeholder = { Text("# Markdown welcome\n\nHeadings get pauses; links and tables are read for the ear.") },
                     modifier = Modifier.fillMaxWidth().weight(1f))
@@ -348,7 +454,18 @@ class SottoActivity : ComponentActivity() {
                 Text(if (words == 0) "Nothing yet" else "$words words",
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { onContinue(text) }, enabled = words > 0,
+                Button(onClick = {
+                    if (pending) return@Button
+                    pending = true
+                    val submitted = text
+                    scope.launch(Dispatchers.Main.immediate) {
+                        try {
+                            onContinue(submitted)
+                        } finally {
+                            pending = false
+                        }
+                    }
+                }, enabled = words > 0 && !pending,
                     modifier = Modifier.fillMaxWidth()) { Text("Continue") }
             }
         }
@@ -358,12 +475,12 @@ class SottoActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
     @Composable
-    private fun LibraryScreen(onOpen: (OrationEntity) -> Unit, onAbout: () -> Unit,
+    private fun LibraryScreen(syncState: SyncState?, onOpen: (OrationEntity) -> Unit, onAbout: () -> Unit,
                               onCompose: () -> Unit, onAccount: (() -> Unit)?,
                               onLibrary: (() -> Unit)?) {
-        val items by db.orations().allFlow().collectAsState(initial = emptyList())
-        val downloads by page.stephens.sotto.shell.sync.DownloadProgress.state.collectAsState()
-        var sheetFor by remember { mutableStateOf<OrationEntity?>(null) }
+        val items by db.orations().allFlow().collectAsStateWithLifecycle(initialValue = emptyList(), context = Dispatchers.Main.immediate)
+        val downloads = syncState?.activeDownloads ?: emptyMap()
+        var sheetSelection by remember { mutableStateOf<OrationIdentity?>(null) }
         Scaffold(topBar = {
             TopAppBar(title = { SottoWordmark() }, actions = {
                 if (onLibrary != null) TextButton(onClick = onLibrary) { Text("Library") }
@@ -385,10 +502,11 @@ class SottoActivity : ComponentActivity() {
                 FoliateRule()
             } else LazyColumn(Modifier.padding(pad).fillMaxSize()) {
                 items(items, key = { it.id }) { o ->
+                    val identity = OrationIdentity(o.id, o.createdAt)
                     ListItem(
                         headlineContent = { Text(o.title) },
                         supportingContent = {
-                            val dlPct = downloads[o.id]
+                            val dlPct = downloads[identity]
                             Column {
                                 Text(if (dlPct != null) "Downloading · $dlPct%" else subtitleOf(o))
                                 if (dlPct != null)
@@ -403,13 +521,25 @@ class SottoActivity : ComponentActivity() {
                         },
                         modifier = Modifier.combinedClickable(
                             onClick = { onOpen(o) },
-                            onLongClick = { sheetFor = o }),
+                            onLongClick = { sheetSelection = identity }),
                     )
                     HorizontalDivider()
                 }
             }
         }
-        sheetFor?.let { o -> OrationSheet(o, onDismiss = { sheetFor = null }) }
+        val selection = sheetSelection
+        if (selection != null) {
+            val selected = items.firstOrNull(selection::matches)
+            if (selected == null) {
+                LaunchedEffect(selection) {
+                    if (sheetSelection == selection) sheetSelection = null
+                }
+            } else {
+                key(selection) {
+                    OrationSheet(selected, syncState = syncState, onDismiss = { sheetSelection = null })
+                }
+            }
+        }
     }
 
     private fun subtitleOf(o: OrationEntity) = if (!o.downloaded)
@@ -424,12 +554,13 @@ class SottoActivity : ComponentActivity() {
             (if (o.serverName != null) " · synced" else "")
     }
 
-    private fun downloadFromServer(o: OrationEntity) {
-        if (page.stephens.sotto.shell.sync.DownloadProgress.isActive(o.id)) return
+    private fun downloadFromServer(identity: OrationIdentity) {
+        val s = sync ?: return
+        if (identity in s.state.value.activeDownloads) return
         lifecycleScope.launch {
-            sync?.download(o)?.onFailure { t ->
-                lifecycleScope.launch(Dispatchers.IO) {
-                    JobLog(db.joblog()).log("error", o.title, o.id, "download: $t")
+            s.download(identity).onFailure { t ->
+                if (t !is CancellationException) {
+                    Toast.makeText(this@SottoActivity, "Download failed: ${t.message}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -440,20 +571,24 @@ class SottoActivity : ComponentActivity() {
     // connected account.
     private fun refreshLibrary() {
         val s = sync ?: return
-        if (s.accountEmail() == null) {
+        if (s.state.value.accountEmail == null) {
             Toast.makeText(this, "Connect your account first (Account)", Toast.LENGTH_SHORT).show()
             return
         }
         lifecycleScope.launch {
             s.syncNow()
                 .onSuccess { Toast.makeText(this@SottoActivity, it, Toast.LENGTH_SHORT).show() }
-                .onFailure { Toast.makeText(this@SottoActivity, "Sync failed: ${it.message}", Toast.LENGTH_SHORT).show() }
+                .onFailure { t ->
+                    if (t !is CancellationException) {
+                        Toast.makeText(this@SottoActivity, "Sync failed: ${t.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
         }
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun OrationSheet(o: OrationEntity, onDismiss: () -> Unit) {
+    private fun OrationSheet(o: OrationEntity, syncState: SyncState?, onDismiss: () -> Unit) {
         var renaming by remember { mutableStateOf(false) }
         var viewingSource by remember { mutableStateOf(false) }
         val export = rememberLauncherForActivityResult(
@@ -471,13 +606,25 @@ class SottoActivity : ComponentActivity() {
                 modifier = Modifier.clickable { renaming = true })
             ListItem(headlineContent = { Text("View source text") },
                 modifier = Modifier.clickable { viewingSource = true })
-            if (sync?.accountEmail() != null && o.serverName == null && o.downloaded &&
-                o.status in listOf("COMPLETE", "STOPPED")) {
-                ListItem(headlineContent = { Text("Upload to account") },
-                    modifier = Modifier.clickable {
-                        lifecycleScope.launch { sync?.upload(o) }
+            if (syncState?.accountEmail != null && o.isEligibleForUpload()) {
+                val activeUpload = syncState.activeUploads.firstOrNull { it.id == o.id }
+                val uploading = activeUpload?.matches(o) == true
+                ListItem(
+                    headlineContent = { Text(if (uploading) "Uploading..." else "Upload to account") },
+                    modifier = Modifier.clickable(enabled = activeUpload == null) {
+                        val s = sync ?: return@clickable
+                        lifecycleScope.launch {
+                            s.upload(o.id, o.createdAt)
+                                .onSuccess { msg -> Toast.makeText(this@SottoActivity, msg, Toast.LENGTH_SHORT).show() }
+                                .onFailure { t ->
+                                    if (t !is CancellationException) {
+                                        Toast.makeText(this@SottoActivity, "Upload failed: ${t.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                        }
                         onDismiss()
-                    })
+                    },
+                )
             }
             ListItem(headlineContent = { Text("Export audio") },
                 modifier = Modifier.clickable {
@@ -485,7 +632,7 @@ class SottoActivity : ComponentActivity() {
                 })
             ListItem(headlineContent = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                 modifier = Modifier.clickable {
-                    svc(NarrationService.ACTION_DELETE, o.id); onDismiss()
+                    svc(InAppNarrationService.ACTION_DELETE, o.id); onDismiss()
                 })
             Spacer(Modifier.height(24.dp))
         }
@@ -525,119 +672,106 @@ class SottoActivity : ComponentActivity() {
 
     // ----------------------------------------------------------------- Player
 
-    @Composable
-    private fun rememberController(): MediaController? {
-        var controller by remember { mutableStateOf<MediaController?>(null) }
-        DisposableEffect(Unit) {
-            val future = MediaController.Builder(this@SottoActivity,
-                SessionToken(this@SottoActivity, ComponentName(this@SottoActivity, NarrationService::class.java)))
-                .buildAsync()
-            future.addListener({ controller = future.get() }, ContextCompat.getMainExecutor(this@SottoActivity))
-            onDispose { MediaController.releaseFuture(future) }
-        }
-        return controller
-    }
-
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun PlayerScreen(id: String, onBack: () -> Unit) {
-        val row by db.orations().byIdFlow(id).collectAsState(initial = null)
-        val controller = rememberController()
-        var positionMs by remember { mutableStateOf(0L) }
-        var durationMs by remember { mutableStateOf(0L) }
-        var playing by remember { mutableStateOf(false) }
-        var ended by remember { mutableStateOf(false) }
-        var speed by remember { mutableStateOf(1.0f) }
-        var sleepLeft by remember { mutableStateOf<Int?>(null) }
-        LaunchedEffect(controller) {
-            while (true) {
-                controller?.let {
-                    if (it.currentMediaItem?.mediaId == id) {
-                        positionMs = it.currentPosition
-                        durationMs = it.duration.coerceAtLeast(0)
-                        playing = it.isPlaying
-                        ended = it.playbackState == Player.STATE_ENDED
-                        speed = it.playbackParameters.speed
-                    }
-                }
-                kotlinx.coroutines.delay(500)
-            }
-        }
-        val o = row ?: return
-        val catchingUp = ended && o.status == "NARRATING"
+    private fun PlayerScaffold(
+        title: String,
+        onBack: () -> Unit,
+        content: @Composable ColumnScope.() -> Unit,
+    ) {
         Scaffold(topBar = {
-            TopAppBar(title = { Text(o.title, maxLines = 1) },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
+            TopAppBar(
+                title = { Text(title, maxLines = 1) },
+                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+            )
         }) { pad ->
-            Column(Modifier.padding(pad).padding(16.dp)) {
+            Column(
+                Modifier.padding(pad).padding(16.dp).fillMaxSize().verticalScroll(rememberScrollState()),
+                content = content,
+            )
+        }
+    }
+
+    @Composable
+    private fun PlayerScreen(id: String, onBack: () -> Unit) {
+        val context = LocalContext.current
+        val player = remember(id) { OrationPlayer.create(context, id) }
+        DisposableEffect(player) {
+            onDispose { player.close() }
+        }
+        val playerState by player.state.collectAsStateWithLifecycle(context = Dispatchers.Main.immediate)
+        when (val s = playerState) {
+            OrationPlayerState.Loading -> PlayerScaffold("Oration", onBack) {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+            OrationPlayerState.Missing -> PlayerScaffold("Oration", onBack) {
+                Text("Oration no longer exists", style = MaterialTheme.typography.bodyMedium)
+            }
+            is OrationPlayerState.Ready -> PlayerScaffold(s.title, onBack) {
                 Text(when {
-                    catchingUp -> "Catching up - the narrator is just behind you..."
-                    o.status == "NARRATING" -> "Narrating · chunk ${o.chunksDone} / ${o.chunksTotal ?: "?"}"
-                    o.status == "STOPPED" -> "Stopped at chunk ${o.chunksDone} / ${o.chunksTotal ?: "?"}" +
-                        (o.errorMessage?.let { " · $it" } ?: "")
-                    else -> "${o.words} words"
+                    s.catchingUp -> "Catching up - the narrator is just behind you..."
+                    s.status == "NARRATING" -> "Narrating · chunk ${s.chunksDone} / ${s.chunksTotal ?: "?"}"
+                    s.status == "STOPPED" -> "Stopped at chunk ${s.chunksDone} / ${s.chunksTotal ?: "?"}" +
+                        (s.errorMessage?.let { " · $it" } ?: "")
+                    else -> "${s.words} words"
                 }, style = MaterialTheme.typography.bodyMedium)
-                if (o.status == "NARRATING" && (o.chunksTotal ?: 0) > 0) {
+                if (s.status == "NARRATING" && (s.chunksTotal ?: 0) > 0) {
                     Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(progress = { o.chunksDone.toFloat() / o.chunksTotal!! },
-                        modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(
+                        progress = { s.chunksDone.toFloat() / s.chunksTotal!! },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 Spacer(Modifier.height(20.dp))
-                Slider(
-                    value = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
-                    onValueChange = { f -> controller?.seekTo((f * durationMs).toLong()) },
+                PlayerTimeline(
+                    isLoaded = s.isLoaded,
+                    timelineFlow = player.timeline,
+                    onSeekTo = player::seekTo,
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(fmtSecs(positionMs / 1000)); Text(fmtSecs(durationMs / 1000))
-                }
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Button(onClick = { controller?.seekTo((positionMs - 15_000).coerceAtLeast(0)) }) { Text("« 15s") }
-                    Button(onClick = {
-                        controller?.let { c ->
-                            if (c.currentMediaItem?.mediaId != id) svc(NarrationService.ACTION_PLAY, id)
-                            else if (playing) c.pause() else c.play()
-                        } ?: svc(NarrationService.ACTION_PLAY, id)
-                    }) { Text(if (playing) "Pause" else "Play") }
-                    Button(onClick = { controller?.seekTo(positionMs + 15_000) }) { Text("15s »") }
+                    Button(onClick = player::skipBack, enabled = s.isLoaded) { Text("« 15s") }
+                    Button(
+                        onClick = player::togglePlayPause,
+                        enabled = s.isLoaded || s.canPlay,
+                    ) { Text(if (s.isPlaying) "Pause" else "Play") }
+                    Button(onClick = player::skipForward, enabled = s.isLoaded) { Text("15s »") }
                 }
                 Spacer(Modifier.height(20.dp))
                 RubricHeader("Speed")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0.8f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { s ->
-                        FilterChip(selected = speed == s,
-                            onClick = { controller?.setPlaybackSpeed(s) },
-                            label = { Text("${s}x") })
+                    listOf(0.8f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speedOption ->
+                        FilterChip(
+                            selected = s.speed == speedOption,
+                            enabled = s.isLoaded,
+                            onClick = { player.setSpeed(speedOption) },
+                            label = { Text("${speedOption}x") },
+                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
                 RubricHeader("Sleep timer")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15, 30, 60).forEach { m ->
-                        FilterChip(selected = sleepLeft == m,
-                            onClick = {
-                                val next = if (sleepLeft == m) 0 else m
-                                sleepLeft = if (next == 0) null else next
-                                svc(NarrationService.ACTION_SLEEP_TIMER, minutes = next)
-                            },
-                            label = { Text("$m min") })
+                    listOf(15, 30, 60).forEach { minutes ->
+                        FilterChip(
+                            selected = s.sleepMinutes == minutes,
+                            onClick = { player.toggleSleepTimer(minutes) },
+                            label = { Text("$minutes min") },
+                        )
                     }
                 }
-                if (o.status == "NARRATING") {
+                if (s.status == "NARRATING") {
                     Spacer(Modifier.height(20.dp))
-                    TextButton(onClick = { svc(NarrationService.ACTION_STOP_NARRATION) }) {
+                    TextButton(onClick = player::stopNarration) {
                         Text("Stop narrating (keeps what's done)")
                     }
                 }
-                // Read-along: the source is written in full at creation, so the
-                // whole text is readable here even while it's still synthesizing.
-                @Suppress("ProduceStateDoesNotAssignValue")   // lint false positive: value is assigned
-                val source by produceState("", id, o.downloaded) {
-                    value = withContext(Dispatchers.IO) {
-                        runCatching { File(filesDir, "orations/$id/source.md").readText() }.getOrDefault("")
-                    }
-                }
-                if (source.isNotBlank()) {
+                if (s.sourceText.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
                     FleuronRule()
                     RubricHeader("Text", Modifier.padding(top = 12.dp, bottom = 6.dp))
@@ -645,13 +779,51 @@ class SottoActivity : ComponentActivity() {
                     // a gilded rubric initial the next lines wrap around (the
                     // manuscript's most iconic element), then full-width text.
                     DropCapText(
-                        text = source,
+                        text = s.sourceText,
                         capColor = MaterialTheme.colorScheme.tertiary,
                         bodyColor = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun PlayerTimeline(
+        isLoaded: Boolean,
+        timelineFlow: StateFlow<PlaybackTimeline>,
+        onSeekTo: (Long) -> Unit,
+    ) {
+        val timeline by timelineFlow.collectAsStateWithLifecycle(context = Dispatchers.Main.immediate)
+        val durationMs = timeline.durationMs
+        val canScrub = isLoaded && durationMs > 0L
+        var dragFraction by remember(canScrub) { mutableStateOf<Float?>(null) }
+        val sliderValue = dragFraction ?: if (durationMs > 0L) {
+            (timeline.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val displayPositionMs = dragFraction?.let { fraction ->
+            (fraction.coerceIn(0f, 1f) * durationMs).toLong()
+        } ?: timeline.positionMs
+        Slider(
+            value = sliderValue,
+            onValueChange = { fraction ->
+                if (canScrub) {
+                    dragFraction = fraction.coerceIn(0f, 1f)
+                }
+            },
+            onValueChangeFinished = {
+                val fraction = dragFraction ?: return@Slider
+                dragFraction = null
+                if (canScrub) {
+                    onSeekTo((fraction * durationMs).toLong().coerceIn(0L, durationMs))
+                }
+            },
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(fmtSecs(displayPositionMs / 1000)); Text(fmtSecs(durationMs / 1000))
         }
     }
 
@@ -659,21 +831,22 @@ class SottoActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun AccountScreen(onBack: () -> Unit) {
+    private fun AccountScreen(syncState: SyncState?, onBack: () -> Unit) {
         val provider = sync ?: return
-        var email by remember { mutableStateOf(provider.accountEmail()) }
-        var server by remember { mutableStateOf("sotto.stephens.page") }
-        var formEmail by remember { mutableStateOf("") }
+        val email = syncState?.accountEmail
+        var server by rememberSaveable { mutableStateOf("sotto.stephens.page") }
+        var formEmail by rememberSaveable { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
-        var status by remember { mutableStateOf<String?>(null) }
-        var busy by remember { mutableStateOf(false) }
+        val authBusy = syncState?.authBusy == true
+        val syncing = syncState?.syncingLibrary == true
+        val status = syncState?.accountSyncStatus
+            ?: syncState?.authStatus?.takeUnless { email != null && it == "Connected as $email" }
         Scaffold(topBar = {
             TopAppBar(title = { Text("Account") },
                 navigationIcon = { TextButton(onClick = onBack) { Text("Back") } })
         }) { pad ->
             Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState())) {
-                val connected = email
-                if (connected == null) {
+                if (email == null) {
                     Text("Connect your Sotto server account to keep one library on " +
                         "this phone and your desktop browser. Narration always stays " +
                         "on this device - only finished orations sync.",
@@ -688,30 +861,24 @@ class SottoActivity : ComponentActivity() {
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(12.dp))
-                    Button(enabled = !busy && formEmail.isNotBlank() && password.isNotBlank(),
+                    Button(enabled = !authBusy && formEmail.isNotBlank() && password.isNotBlank(),
                         onClick = {
-                            busy = true
                             lifecycleScope.launch {
                                 provider.connect(server, formEmail, password)
-                                    .onSuccess { m -> status = m; email = provider.accountEmail(); password = "" }
-                                    .onFailure { t -> status = "Could not connect: ${t.message}" }
-                                busy = false
+                                    .onSuccess { password = "" }
                             }
-                        }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Connecting..." else "Connect") }
+                        }, modifier = Modifier.fillMaxWidth()) { Text(if (authBusy) "Connecting..." else "Connect") }
                 } else {
-                    Text("Connected as $connected", style = MaterialTheme.typography.bodyLarge)
+                    Text("Connected as $email", style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(12.dp))
-                    Button(enabled = !busy, onClick = {
-                        busy = true
-                        lifecycleScope.launch {
-                            provider.syncNow()
-                                .onSuccess { m -> status = m }
-                                .onFailure { t -> status = "Sync failed: ${t.message}" }
-                            busy = false
-                        }
-                    }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Syncing..." else "Sync now") }
-                    TextButton(onClick = { provider.disconnect(); email = null; status = "Disconnected." },
-                        modifier = Modifier.fillMaxWidth()) { Text("Disconnect") }
+                    Button(enabled = !syncing && !authBusy, onClick = {
+                        lifecycleScope.launch { provider.syncNow() }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (syncing) "Syncing..." else "Sync now") }
+                    TextButton(
+                        enabled = !authBusy,
+                        onClick = { lifecycleScope.launch { provider.disconnect() } },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Disconnect") }
                 }
                 status?.let { Spacer(Modifier.height(12.dp)); Text(it, style = MaterialTheme.typography.bodyMedium) }
             }

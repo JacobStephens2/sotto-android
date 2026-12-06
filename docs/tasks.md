@@ -1,6 +1,195 @@
 # Tasks - sotto-android (living)
 
-Status: planning complete, awaiting SPIKE-001. Updated 2026-06-12.
+Status: release hardware gates remain; ordinary/Lab narration and opt-in sync
+coordination share retained process-wide ownership (issues #15-16, #24).
+Oration publication shares final-file ownership (issue #28). Document intake
+owns complete validation (issue #30). Exported MediaSession authorization
+restricts controllers across `onGetSession` and `onConnect` (issue #32).
+PlayerScreen delegates to client `OrationPlayer` with MediaSession parity and
+unattached deletion invalidation (issue #34). Library actions follow the current
+Oration and sync admits explicit uploads by identity (issue #36). A media-button
+start is forwarded only for the active session URI, or when this app or the
+system is still the binder caller (issue #38).
+Library download admission and progress follow the Oration's ID and creation
+time (issue #40). The narration media session gets a random per-session id so
+its session URI cannot be forged from the Media3 default id (issue #42).
+Updated 2026-12-02.
+
+## Random media-session id (issue #42)
+
+- [x] Build the narration `MediaSession` with a random per-session id instead
+      of the Media3 default empty id
+- [x] Cover a media-button start forged with the default id plus the active
+      elapsedRealtime segment, and per-session id randomness, in
+      `NarrationCommandsTest`; keep notification and system media controls
+- [x] Update ADR-008 plus the governing architecture, testing, and style notes
+- [x] Validate both flavors' JVM suites and Android lint
+
+## Library download admission (issue #40)
+
+- [x] Use the Oration's identity for Library download requests, progress, and
+      repeat-tap suppression
+- [x] Prepare the transfer from current Room state in Oration publication and
+      keep independent reservations for replacements
+- [x] Cover stale identities, concurrent replacements, current transfer facts,
+      joining, and idempotency while retaining account-replacement rollback coverage
+- [x] Update governing docs and verify both flavors' JVM suites, Android lint,
+      screenshot goldens, and manifest permissions
+
+## Media-button starts (issue #38)
+
+- [x] Forward a media-button start only when it carries the active session URI,
+      or when this app or the system sent it
+- [x] Keep playback notification actions working and ignore every other
+      media-button start; leave same-UID and verified trusted controller access
+      unchanged
+- [x] Cover the cases in `NarrationCommandsTest` and update ADR-008 plus the
+      governing architecture, testing, and style notes
+- [x] Validate both flavors' JVM suites and Android lint
+
+## Live Library selection and upload admission (issue #36)
+
+- [x] Resolve the open sheet from current Room rows and close it when its
+      selected ID and creation time disappear.
+- [x] Share local upload eligibility, admit by ID and creation time, reserve
+      both server names, and link and log only the matching unlinked Oration.
+- [x] Cover live selection, upload feedback, admission and transfer sharing
+      through `SyncUiTest` and `SyncCoordinatorTest`.
+
+## Client Oration player (issue #34)
+
+- [x] Introduce client `OrationPlayer` facade (`shell/playback/OrationPlayer.kt`)
+      behind internal `PlayerTransport` and `PlayerCommands` seams with
+      `OrationPlayer.setFactoryForTest` and discrete/timeline state flows
+- [x] Enforce cross-Oration isolation (`seekTo`, `skipBack`/`skipForward`, `setSpeed`,
+      active `pause`, gated `ACTION_PLAY`), `STATE_ENDED` catching-up vs replay,
+      pre-load position/duration synthesis, and active-only 250 ms ticking
+- [x] Configure `15,000 ms` ExoPlayer skip increments, publish sleep-timer
+      extras into `MediaSession.setSessionExtras`, and invalidate
+      `PlaybackPersistence` on closing-owner `stopForDeletion` and unattached
+      Lab `ResetGate`
+- [x] Refactor `PlayerScreen` to `OrationPlayer`, leaf `PlayerTimeline` with
+      scrub-on-release, scrollable body, and `Missing` view; make `DropCapText`
+      updates idempotent across unchanged inputs while applying color/size changes
+- [x] Cover contracts in `OrationPlayerTest`, `PlayerScreenTest`,
+      `OrationPlaybackTest`, and `NarrationCommandsTest`; update docs and verify
+      both flavors' lint, tests, Roborazzi goldens, APKs, and manifest guards
+
+## Exported MediaSession authorization (issue #32)
+
+- [x] Install `MediaSession.Callback` via `MediaSession.Builder.setCallback` and
+      enforce one authorization check across `onGetSession` and `onConnect`
+- [x] Accept same-UID, verified trusted (checking resolvable non-system UID
+      packages), and negative-UID internal `onGetSession` intents; reject others
+- [x] Add regression tests in `NarrationCommandsTest` covering same-UID,
+      trusted, negative-UID, untrusted, and UID-mismatched controllers
+- [x] Update governing architecture, testing, style, ADR-008, and handoff docs
+- [x] Validate both flavors' JVM suites, Android lint, and manifest guards
+
+## Document intake (issue #30)
+
+- [x] Replace caller read/check sequencing with one suspending typed intake
+- [x] Bound retained stream text while preserving complete trimming, UTF-8,
+      replacement decoding, file BOM, and normalized size semantics
+- [x] Own off-main opening/read/validation/closure and cooperative cancellation
+- [x] Fence Activity delivery, render Reading, restart unfinished restoration,
+      preserve completed screens, and guard Write while retaining rejected text
+- [x] Cover intake outcomes and real Activity intent, failure, Back, recreation,
+      and Write behavior; retain independent publication validation
+- [x] Update glossary, governing input/architecture/testing/style/reading docs
+- [x] Validate both flavors' JVM suites and Android lint
+- [x] Complete independent Standards/Spec review and prepare a ready PR
+
+## Oration publication (issue #28)
+
+- [x] Deepen creation into one explicitly injected process publication owner for
+      creation, gate preparation, downloaded files/Room facts, removal, and sweep
+- [x] Fence stale download attempts with fresh rows, creation identity, server
+      name, removal generation, availability, and sync caller validity
+- [x] Serialize promotion, fsync, downloaded-row/log commit, and pre-commit
+      rollback; restore previous finals and preserve unrelated files
+- [x] Keep writer/playback fencing and drain in narration, and remote transfers,
+      sessions, progress, and staging cleanup in sync
+- [x] Cover partial file operations, log rejection, deletion/sweep orderings,
+      same-ID recreation, and the account-replacement race with real Room/files
+- [x] Update glossary, ADR-010, architecture/data/testing/coding/reading guidance
+- [x] Validate both flavors' JVM suites and lint with screenshot verification,
+      manifest guards, retained instrumentation or concrete environment blocker
+- [x] Complete independent Standards and Spec review and prepare ready PR
+
+## Oration playback (issue #26)
+
+- [x] Delegate playback policy from the Android media owner to one domain
+      interface and a narrow Media3 output adapter; retain resource lifetime
+- [x] Order explicit/listen-now selection, durable-growth refresh, coherent
+      positions, synchronous deletion, reusable gates, sleep, and close
+- [x] Share deletion-fenced application-only FIFO positions across replacement
+      owners, with asynchronous close completion and no main-thread join
+- [x] Cover the caller interface with controlled scheduling and real Room/files;
+      retain real Media3, Lab reset, durability, and sync timestamp coverage
+- [x] Update governing docs and validate both flavors, lint, screenshots with
+      recording disabled, manifest guards, instrumentation or concrete blocker,
+      and independent Standards/Spec review
+
+## Opt-in sync deepening (issue #24)
+
+- [x] Consolidate sync behind nullable process-wide `SyncCoordinator` and
+      `SyncCoordinatorProvider` (`null` in `local`; retained singleton with
+      `setForTest`/`shutdownForTest` in `sync`), removing `SyncProvider`,
+      `DownloadProgress`, and `RealSync`
+- [x] Separate Room `updatedAt` from `setPlayhead`, `markSynced`, and
+      `setDownloaded` (`Int` row counts) without a schema migration; preserve
+      existing `local` and `sync` APK permissions verbatim
+- [x] Implement `RealSyncCoordinator`, `RemoteServer`/`SottoApi`, and
+      `CredentialStore`/`EncryptedCredentialStore` inside `src/sync/` (single-flight
+      sync, monotonic epoch fencing, `401` auto-disconnect, external
+      `sync-staging/`, `deletingIds` cancellation and 0-row rollback, bounded
+      `ServerNarrationState` polling, percent-encoding, cancellation socket close)
+- [x] Migrate `SottoActivity` callers (Library, Oration sheet upload, Account,
+      Confirm, About) and prove behavior in `QueuePersistenceTest` plus
+      `src/testSync/` (`SottoApiContractTest`, `SyncCoordinatorTest`, `SyncUiTest`)
+
+## Durable Oration narration (issue #22)
+
+- [x] Share ordinary/gate source preparation, lifecycle, chunk metadata/logs,
+      sink closure, and outcomes in one internal operation; absorb outcome recorder
+- [x] Preserve retained coordination/model lifetime and finite ordinary/gate
+      differences, with one injected clock throughout shared execution
+- [x] Cover attached-command setup/chunk/preparation failures and clocks with
+      real Room/files, including Stop/detach during previous-model close
+- [x] Validate both flavors' JVM/lint/screenshot checks, relevant Room/ADTS
+      instrumentation or concrete blocker, manifest guards, and Standards/Spec review
+
+## Oration creation (issue #20)
+
+- [x] Share ordinary/gate publication and orphan cleanup behind one process
+      OrationCreation instance; publish source before transactional row/log
+- [x] Await local Confirm creation off-main, prevent duplicate submission, and
+      retain fields with retryable save errors
+- [x] Cover real Room/files publication ordering, faults, contention, collisions,
+      orphan remnants, legacy gates, and Confirm success/failure
+- [x] Validate both flavors' JVM/lint/screenshot checks, relevant Room/gate
+      instrumentation, and Standards/Spec review; record results in `_state.md`
+
+## Narration ownership (issues #14-16)
+
+- [x] Issue #15: attached ordinary narration commands, durable retry FIFO,
+      retained Stop/deletion/drain, managed model lifetime, and interface tests
+- [x] Glossary and ADR-009 document ordinary process retention, off-main drain,
+      callback fencing, and the existing Android media owner
+- [x] Governing architecture/data-model/coding/testing guidance distinguishes
+      ordinary ownership from the still-independent Lab caller
+- [x] Validate issue #15 with both flavors' JVM/lint/screenshot checks, relevant
+      Room/adapter instrumentation, and existing manifest guards; record results
+      in `_state.md`
+- [x] Issue #16: route Lab gate/measurement/thread changes/Stop/reset through
+      the shared owner; cover cross-caller exclusion, drain, recovery, and legacy data
+- [x] Complete ADR-009 and architecture/diagnostic/data-model/test guidance for
+      process-wide ownership, diagnostic Busy, waiting FIFO, and reserved gate
+- [x] Validate issue #16 with both flavors' JVM/lint/screenshot checks, relevant
+      Room/ADTS instrumentation and manifest guards; record review and results
+- [x] Review Spec #14 as a whole, repair gate playback reset/recreation and shared
+      outcome persistence, and validate both flavors plus Room/ADTS instrumentation
 
 ## Now (Phase 0 - SPIKE-001)
 
@@ -42,7 +231,8 @@ Status: planning complete, awaiting SPIKE-001. Updated 2026-06-12.
 
 ## Phase 3 - v1 surface
 
-- [x] Library long-press sheet: rename / delete (service-owned, real deletion) /
+- [x] Library long-press sheet: rename / delete (in-app non-exported command,
+      real deletion; ADR-008) /
       source view / export via SAF - 2026-06-12
 - [x] Player screen over MediaController: seek slider, 15s skips, speed chips
       (0.8-2x), sleep timer (15/30/60, service-side), catching-up state - 2026-06-12
@@ -50,6 +240,7 @@ Status: planning complete, awaiting SPIKE-001. Updated 2026-06-12.
       generate_voices_bin.py - af_heart=3; early builds spoke af_alloy=0);
       calibrated estimate (median of completed orations) - 2026-06-12
 - [x] About: provenance + no-network claim + on-device activity log - 2026-06-12
+      (enforced by AboutScreenTest per flavor since 2026-10-15; constitution 6)
 - [x] PRD edge cases (code + JVM/emulator verified) - 2026-10-15:
       storage-full = NarrationResult.StorageFull, partial trimmed to the last
       durable chunk, STOPPED with the cause shown, resume byte-identical;
