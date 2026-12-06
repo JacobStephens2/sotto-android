@@ -25,3 +25,4 @@ Index:
 - ADR-008: In-app narration commands use a non-exported entry point
 - ADR-009: Retain narration ownership across ordinary commands and Android-owner teardown
 - ADR-010: Serialize Oration publication through one process owner
+- ADR-011: `sync` may ask the user's server to narrate an oration (OpenAI), opt-in per oration
