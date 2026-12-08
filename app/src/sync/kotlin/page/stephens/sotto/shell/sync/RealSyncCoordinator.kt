@@ -64,6 +64,7 @@ internal class RealSyncCoordinator(
         val scope: CoroutineScope,
     ) {
         var account: ServerAccount? = null
+        var latestAccountProbe = 0L
     }
 
     private class InFlightSync {
@@ -632,20 +633,24 @@ internal class RealSyncCoordinator(
 
         suspend fun refreshAccount(force: Boolean): Result<ServerAccount> {
             initDone.await()
-            val session = synchronized(coordinatorLock) {
+            val (session, probe) = synchronized(coordinatorLock) {
                 val current = currentSession
                     ?: return Result.failure(IllegalStateException("Not connected"))
                 if (!force) current.account?.let { return Result.success(it) }
-                current
+                current to ++current.latestAccountProbe
             }
             return session.scope.async {
                 try {
                     val account = api.account(session.serverUrl, session.token)
                     synchronized(coordinatorLock) {
-                        if (currentSession === session) {
+                        if (currentSession === session && probe == session.latestAccountProbe) {
                             session.account = account
                             val offer = account.takeIf { it.mayOpenai && it.openaiVoices.isNotEmpty() }
-                                ?.let { ServerNarrationOffer(session.connectionId, it.openaiVoices) }
+                                ?.let {
+                                    ServerNarrationOffer.fromVoices(
+                                        session.connectionId, it.openaiVoices, _state.value.serverNarrationOffer,
+                                    )
+                                }
                             _state.update { it.copy(serverNarrationOffer = offer) }
                         }
                     }
@@ -712,16 +717,6 @@ internal class RealSyncCoordinator(
         private fun ownsLocked(request: NarrationRequest): Boolean =
             currentSession === request.session && active === request && request.job.isActive
 
-        private fun claimDispatch(request: NarrationRequest, selection: ServerNarrationSelection): Boolean =
-            synchronized(coordinatorLock) {
-                if (!ownsLocked(request)) return@synchronized false
-                if (isEligibleLocked(selection)) return@synchronized true
-                _state.update {
-                    it.copy(serverNarration = ServerNarrationState.Failed(request.id, SERVER_SELECTION_UNAVAILABLE))
-                }
-                false
-            }
-
         private fun publish(request: NarrationRequest, outcome: ServerNarrationState): Boolean =
             synchronized(coordinatorLock) {
                 if (!ownsLocked(request)) return@synchronized false
@@ -761,7 +756,14 @@ internal class RealSyncCoordinator(
 
             try {
                 // Claim the POST against supersession before releasing the lock for network I/O.
-                if (!claimDispatch(request, selection)) return
+                val eligible = synchronized(coordinatorLock) {
+                    if (!ownsLocked(request)) return
+                    isEligibleLocked(selection)
+                }
+                if (!eligible) {
+                    fail(SERVER_SELECTION_UNAVAILABLE)
+                    return
+                }
                 val jobId = api.narrate(session.serverUrl, session.token, text, voice, title)
                 runCatching { JobLog(db.joblog(), clock).log("server-narrate", title, detail = "voice=$voice job=$jobId") }
 

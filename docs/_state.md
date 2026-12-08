@@ -3,11 +3,22 @@
 2026-12-08: Issue #44 puts Server narration admission, progress, and Library
 handoff behind one retained owner inside `RealSyncCoordinator`. Confirm's
 saved choice binds an advertised voice to the connection that offered it.
-It clears obsolete choices and restores the saved local voice. The accepted
-request ID tracks progress and completion across Activity recreation. After
-a named terminal poll, the owner waits for any older Library reconciliation
-and uses a fresh flight on the submitting connection. A matching connection's
-`401` fails its active request.
+Confirm refreshes capabilities on entry and connection changes. The coordinator
+fences older probe responses and invalidates a withdrawn voice's offer even if
+the voice returns. Confirm clears obsolete choices and restores the saved local
+voice. The accepted request ID tracks progress and completion across Activity
+recreation. After a named terminal poll, the owner waits for any older Library
+reconciliation and uses a fresh flight on the submitting connection. A
+matching connection's `401` fails its active request.
+
+The baseline regressions reproduced a stale opt-in after a same-email
+reconnect and completion using an older Library snapshot. Those regressions
+and all four review reproductions pass with the fixes. Both flavor lint tasks
+passed with zero errors, and the unit suites passed with 190 `local` and 243
+`sync` tests. Both debug APKs built. The manifest guards confirmed that
+`local` has no network permissions and `sync` adds only `INTERNET`. The first
+validation run hit the playback notification test failure recorded below.
+The full rerun passed that test without changes to it.
 
 2026-12-02: Issue #42 gives the narration `MediaSession` a random
 per-session id (`MediaSession.Builder.setId(UUID.randomUUID().toString())`

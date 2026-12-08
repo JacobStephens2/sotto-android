@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import page.stephens.sotto.engine.store.OrationEntity
 import page.stephens.sotto.engine.store.OrationIdentity
 import page.stephens.sotto.engine.store.OrationStatus
+import java.util.UUID
 
 /** What the account may do server-side (docs/12-api-contract.md, /api/v1/me).
  *  `openaiVoices` is non-empty only for accounts the server allows onto the
@@ -20,12 +21,40 @@ data class ServerAccount(
 @JvmInline
 value class SyncConnectionId(val value: String)
 
-data class ServerNarrationOffer(val connectionId: SyncConnectionId, val voices: List<String>) {
+@ConsistentCopyVisibility
+data class ServerNarrationOffer internal constructor(
+    val connectionId: SyncConnectionId,
+    private val selections: List<ServerNarrationSelection>,
+) {
+    val voices: List<String> = selections.map { it.voice }
+
+    fun selectionFor(voice: String): ServerNarrationSelection? = selections.firstOrNull { it.voice == voice }
+
     fun accepts(selection: ServerNarrationSelection): Boolean =
-        selection.connectionId == connectionId && selection.voice in voices
+        selection == selectionFor(selection.voice)
+
+    internal companion object {
+        fun fromVoices(
+            connectionId: SyncConnectionId,
+            voices: List<String>,
+            previousOffer: ServerNarrationOffer?,
+        ): ServerNarrationOffer {
+            val previous = previousOffer?.takeIf { it.connectionId == connectionId }
+            // A withdrawn voice needs a new choice even if Confirm missed the withdrawal.
+            val selections = voices.distinct().map { voice ->
+                previous?.selectionFor(voice)
+                    ?: ServerNarrationSelection(connectionId, voice, UUID.randomUUID().toString())
+            }
+            return ServerNarrationOffer(connectionId, selections)
+        }
+    }
 }
 
-data class ServerNarrationSelection(val connectionId: SyncConnectionId, val voice: String)
+data class ServerNarrationSelection(
+    val connectionId: SyncConnectionId,
+    val voice: String,
+    val offerId: String,
+)
 
 sealed interface ServerNarrationAdmission {
     data class Accepted(val requestId: String) : ServerNarrationAdmission

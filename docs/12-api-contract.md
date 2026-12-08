@@ -92,9 +92,12 @@ PUT with `If-None-Match: *`, 413 too large, 429 rate-limited.
   remote entries insert as SERVER_ONLY (metadata only) without duplicating rows
   under concurrent syncs.
 - **Server narration**: Confirm defaults to on-device narration. A saved opt-in
-  binds an advertised voice to the connection that offered it. The coordinator
-  validates the connection and voice before admitting the request and again
-  before its POST can begin. A newer accepted request supersedes its predecessor.
+  binds a voice to its offer on the current connection. Confirm refreshes
+  capabilities when it enters the screen or changes connections. Only the
+  latest probe on that connection can publish capabilities. Withdrawn offers
+  expire even if the voice is later advertised again. The coordinator validates
+  the selection before admitting the request and again before its POST can
+  begin. A newer accepted request supersedes its predecessor.
   Progress and terminal results are keyed to the accepted request ID, including
   when Confirm is recreated. A matching-epoch `401` fails that connection's
   active request regardless of which sync operation received it. After a named

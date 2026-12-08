@@ -102,7 +102,7 @@ class SyncCoordinatorTest {
     ).also { coordinators.add(it) }
 
     private fun SyncCoordinator.serverSelection(voice: String = "onyx"): ServerNarrationSelection =
-        ServerNarrationSelection(checkNotNull(state.value.serverNarrationOffer).connectionId, voice)
+        checkNotNull(state.value.serverNarrationOffer?.selectionFor(voice))
 
     private fun SyncCoordinator.submitNarration(text: String, title: String): String =
         (narrateOnServer(text, title, serverSelection()) as ServerNarrationAdmission.Accepted).requestId
@@ -1109,7 +1109,8 @@ class SyncCoordinatorTest {
                 val (first, second) = withContext(dispatcher) {
                     val first = coord.submitNarration("first text", "First")
                     assertEquals(ServerNarrationState.Progress(first, 0), coord.state.value.serverNarration)
-                    val rejected = coord.narrateOnServer("invalid text", "Invalid", coord.serverSelection("af_heart"))
+                    val invalid = coord.serverSelection().copy(voice = "af_heart")
+                    val rejected = coord.narrateOnServer("invalid text", "Invalid", invalid)
                     assertTrue(rejected is ServerNarrationAdmission.Rejected)
                     assertEquals(ServerNarrationState.Progress(first, 0), coord.state.value.serverNarration)
                     val second = coord.submitNarration("second text", "Second")
@@ -1177,6 +1178,36 @@ class SyncCoordinatorTest {
         assertTrue(coord.narrateOnServer("New text", "New choice", selection) is ServerNarrationAdmission.Accepted)
         withTimeout(2_000) { coord.state.first { it.serverNarration is ServerNarrationState.Completed } }
         assertEquals(listOf(NarrationPost("tok-reader@example.com", "New text", "alloy", "New choice")), server.narrationPosts)
+    }
+
+    @Test
+    fun `an older capability response cannot restore eligibility on the same connection`() = runBlocking {
+        val coord = buildCoordinator()
+        val email = "reader@example.com"
+        assertTrue(coord.connect("https://example.test", email, "pw").isSuccess)
+        val olderProbeStarted = CompletableDeferred<Unit>()
+        val releaseOlderProbe = CompletableDeferred<Unit>()
+        val probes = AtomicInteger()
+        server.onAccount = {
+            if (probes.incrementAndGet() == 1) {
+                olderProbeStarted.complete(Unit)
+                releaseOlderProbe.await()
+                ServerAccount(email, true, listOf("onyx"), "onyx")
+            } else {
+                ServerAccount(email, false, emptyList(), "af_heart")
+            }
+        }
+
+        val olderProbe = async { coord.refreshAccount() }
+        try {
+            withTimeout(2_000) { olderProbeStarted.await() }
+            assertTrue(withTimeout(2_000) { coord.refreshAccount() }.isSuccess)
+            assertNull(coord.state.value.serverNarrationOffer)
+        } finally {
+            releaseOlderProbe.complete(Unit)
+        }
+        withTimeout(2_000) { olderProbe.await() }
+        assertNull(coord.state.value.serverNarrationOffer)
     }
 
     @Test
@@ -1258,10 +1289,35 @@ class SyncCoordinatorTest {
                 assertEquals(request, failed.serverNarration.requestIdOrNull)
                 assertNull(failed.serverNarrationOffer)
                 assertTrue(server.narrationPosts.isEmpty())
+                withContext(dispatcher) {
+                    val failures = db.joblog().recent().filter { it.title == "Reserved" && it.event == "error" }
+                    assertEquals(1, failures.size)
+                }
             } finally {
                 coord.shutdown().await()
             }
         }
+    }
+
+    @Test
+    fun `withdrawn voice requires fresh opt-in after it returns`() = runBlocking {
+        val coord = buildCoordinator()
+        val email = "reader@example.com"
+        assertTrue(coord.connect("https://example.test", email, "pw").isSuccess)
+        assertTrue(coord.refreshAccount().isSuccess)
+        val oldSelection = coord.serverSelection("onyx")
+
+        server.onAccount = { ServerAccount(email, true, listOf("alloy"), "alloy") }
+        assertTrue(coord.refreshAccount(force = true).isSuccess)
+        assertEquals(listOf("alloy"), coord.state.value.serverNarrationOffer?.voices)
+
+        server.onAccount = { ServerAccount(email, true, listOf("onyx"), "onyx") }
+        assertTrue(coord.refreshAccount(force = true).isSuccess)
+        assertEquals(listOf("onyx"), coord.state.value.serverNarrationOffer?.voices)
+
+        val admission = coord.narrateOnServer("A draft", "Draft", oldSelection)
+        assertTrue(admission is ServerNarrationAdmission.Rejected)
+        assertTrue(server.narrationPosts.isEmpty())
     }
 
     @Test

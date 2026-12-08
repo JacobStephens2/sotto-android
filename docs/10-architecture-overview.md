@@ -240,9 +240,11 @@ share sheet / file open / paste
   `deletingIds` cancellation.
 - **Server narration** - Confirm defaults to on-device narration and offers the
   advertised server voices from the current connection's capability probe
-  (ADR-011). The draft's explicit opt-in binds a voice to an opaque connection
-  identity. Reconnecting, losing eligibility, or losing the selected voice
-  clears that choice and restores the saved local voice. The retained owner
+  (ADR-011). Confirm refreshes the probe on entry and on connection changes.
+  The draft binds its explicit choice to the connection and the selected
+  voice's offer. Reconnecting, losing eligibility, or losing the selected
+  voice clears that choice and restores the saved local voice. A voice that
+  reappears requires a fresh choice. The retained owner
   validates the choice at admission and again before dispatch. An accepted
   request supersedes its predecessor, and Confirm follows only its accepted
   request's progress and outcome across Activity recreation. A named result

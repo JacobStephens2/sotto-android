@@ -156,8 +156,10 @@ private val ScreenSaver = listSaver<Screen, String>(
 )
 
 private val ServerNarrationSelectionSaver = listSaver<ServerNarrationSelection?, String>(
-    save = { selection -> selection?.let { listOf(it.connectionId.value, it.voice) }.orEmpty() },
-    restore = { (connectionId, voice) -> ServerNarrationSelection(SyncConnectionId(connectionId), voice) },
+    save = { selection -> selection?.let { listOf(it.connectionId.value, it.voice, it.offerId) }.orEmpty() },
+    restore = { (connectionId, voice, offerId) ->
+        ServerNarrationSelection(SyncConnectionId(connectionId), voice, offerId)
+    },
 )
 
 class SottoActivity : ComponentActivity() {
@@ -275,7 +277,7 @@ class SottoActivity : ComponentActivity() {
         val connectionId = syncState?.connectionId
         LaunchedEffect(sync, connectionId) {
             if (connectionId != null) {
-                sync?.refreshAccount(force = false)
+                sync?.refreshAccount(force = true)
             }
         }
         val offer = syncState?.serverNarrationOffer
@@ -337,7 +339,7 @@ class SottoActivity : ComponentActivity() {
                                 role = Role.Switch,
                                 onValueChange = {
                                     serverSelection = if (it) {
-                                        ServerNarrationSelection(offer.connectionId, offer.voices.first())
+                                        offer.selectionFor(offer.voices.first())
                                     } else {
                                         null
                                     }
@@ -368,7 +370,7 @@ class SottoActivity : ComponentActivity() {
                         leadingContent = {
                             FilterChip(selected = voice == id, enabled = !busy, onClick = {
                                 if (selectedServer != null) {
-                                    serverSelection = selectedServer.copy(voice = id)
+                                    serverSelection = offer?.selectionFor(id)
                                 } else {
                                     localVoice = id
                                 }

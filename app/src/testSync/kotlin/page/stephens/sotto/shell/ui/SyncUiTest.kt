@@ -39,18 +39,24 @@ import page.stephens.sotto.engine.store.OrationEntity
 import page.stephens.sotto.engine.store.OrationIdentity
 import page.stephens.sotto.engine.store.SottoDatabase
 import page.stephens.sotto.shell.service.NarrationCoordinatorProvider
+import page.stephens.sotto.shell.sync.CredentialStore
+import page.stephens.sotto.shell.sync.RealSyncCoordinator
+import page.stephens.sotto.shell.sync.RemoteServer
 import page.stephens.sotto.shell.sync.ServerAccount
 import page.stephens.sotto.shell.sync.ServerNarrationAdmission
 import page.stephens.sotto.shell.sync.ServerNarrationOffer
 import page.stephens.sotto.shell.sync.ServerNarrationSelection
 import page.stephens.sotto.shell.sync.ServerNarrationState
+import page.stephens.sotto.shell.sync.SottoApi
 import page.stephens.sotto.shell.sync.SyncConnectionId
 import page.stephens.sotto.shell.sync.SyncCoordinator
 import page.stephens.sotto.shell.sync.SyncCoordinatorProvider
+import page.stephens.sotto.shell.sync.SyncCredentials
 import page.stephens.sotto.shell.sync.SyncState
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
 class SyncUiTest {
@@ -364,6 +370,49 @@ class SyncUiTest {
     }
 
     @Test
+    fun `confirm clears a cached opt-in after eligibility is revoked`() {
+        val eligible = ServerAccount("reader@example.com", true, listOf("onyx"), "onyx")
+        val advertised = AtomicReference(eligible)
+        val api = object : RemoteServer by SottoApi() {
+            override suspend fun account(serverUrl: String, token: String): ServerAccount =
+                advertised.get()
+        }
+        val credentials = object : CredentialStore {
+            override fun load() = SyncCredentials("https://example.test", eligible.email, "token")
+            override fun save(credentials: SyncCredentials) = Unit
+            override fun clear() = Unit
+        }
+        val coordinator = RealSyncCoordinator(
+            db = SottoDatabase.open(app),
+            filesDir = app.filesDir,
+            api = api,
+            credentials = credentials,
+            narrationFacts = NarrationCoordinatorProvider.get(app).facts,
+            publication = NarrationCoordinatorProvider.publication(app),
+        )
+        SyncCoordinatorProvider.setForTest(coordinator)
+
+        ActivityScenario.launch<SottoActivity>(sharedDraft()).use { scenario ->
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Narrate on the server (OpenAI)")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Narrate on the server (OpenAI)").performClick()
+            compose.onNodeWithText("Narrate on server").assertExists()
+
+            advertised.set(eligible.copy(mayOpenai = false, openaiVoices = emptyList()))
+            scenario.recreate()
+
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Narrate").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("Narrate on the server (OpenAI)")
+                        .fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithText("Narrate on server").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun `confirm restores the local voice when the selected server voice or eligibility disappears`() {
         val account = ServerAccount("reader@example.com", true, listOf("onyx", "alloy"), "alloy")
         fake.setConnected(account.email, account)
@@ -426,7 +475,7 @@ class SyncUiTest {
             fake.narrateIdToReturn = "req-1"
             compose.onNodeWithText("Narrate on server").performScrollTo().performClick()
             compose.waitForIdle()
-            assertEquals(ServerNarrationSelection(checkNotNull(fake.state.value.connectionId), "onyx"), fake.acceptedSelection)
+            assertEquals(fake.state.value.serverNarrationOffer?.selectionFor("onyx"), fake.acceptedSelection)
 
             // Coordinator advances to polling 60%; recreate() preserves Confirm state and progress.
             fake.setNarrationState(ServerNarrationState.Progress("req-1", 60))
@@ -508,7 +557,7 @@ class SyncUiTest {
                     accountEmail = email,
                     serverUrl = "https://example.test",
                     connectionId = connectionId,
-                    serverNarrationOffer = offerFor(connectionId, capabilities),
+                    serverNarrationOffer = offerFor(connectionId, capabilities, it.serverNarrationOffer),
                     authStatus = null,
                     serverNarration = ServerNarrationState.Idle,
                 )
@@ -518,13 +567,19 @@ class SyncUiTest {
         fun setCapabilities(capabilities: ServerAccount) {
             account = capabilities
             _state.update {
-                it.copy(serverNarrationOffer = offerFor(checkNotNull(it.connectionId), capabilities))
+                it.copy(
+                    serverNarrationOffer = offerFor(checkNotNull(it.connectionId), capabilities, it.serverNarrationOffer),
+                )
             }
         }
 
-        private fun offerFor(connectionId: SyncConnectionId, capabilities: ServerAccount?): ServerNarrationOffer? =
+        private fun offerFor(
+            connectionId: SyncConnectionId,
+            capabilities: ServerAccount?,
+            previousOffer: ServerNarrationOffer?,
+        ): ServerNarrationOffer? =
             capabilities?.takeIf { it.mayOpenai && it.openaiVoices.isNotEmpty() }
-                ?.let { ServerNarrationOffer(connectionId, it.openaiVoices) }
+                ?.let { ServerNarrationOffer.fromVoices(connectionId, it.openaiVoices, previousOffer) }
 
         fun setAccountSyncStatus(msg: String?) {
             _state.update { it.copy(syncingLibrary = false, accountSyncStatus = msg) }
