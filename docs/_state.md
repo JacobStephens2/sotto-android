@@ -1,5 +1,14 @@
 # _state.md - sotto-android session handoff
 
+2026-12-08: Issue #44 puts Server narration admission, progress, and Library
+handoff behind one retained owner inside `RealSyncCoordinator`. Confirm's
+saved choice binds an advertised voice to the connection that offered it.
+It clears obsolete choices and restores the saved local voice. The accepted
+request ID tracks progress and completion across Activity recreation. After
+a named terminal poll, the owner waits for any older Library reconciliation
+and uses a fresh flight on the submitting connection. A matching connection's
+`401` fails its active request.
+
 2026-12-02: Issue #42 gives the narration `MediaSession` a random
 per-session id (`MediaSession.Builder.setId(UUID.randomUUID().toString())`
 in `NarrationService.onCreate`) instead of the Media3 default empty id.

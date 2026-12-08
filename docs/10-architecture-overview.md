@@ -237,8 +237,18 @@ share sheet / file open / paste
   off-main `disconnect()` or matching-epoch `401`), external staging in
   `filesDir/sync-staging/` outside `orations/` (swept at startup so
   `OrationPublication.sweepOrphans()` never disturbs live transfers), active
-  `deletingIds` cancellation, and retained `ServerNarrationState` polling live behind
-  `SyncCoordinator` across Activity recreation.
+  `deletingIds` cancellation.
+- **Server narration** - Confirm defaults to on-device narration and offers the
+  advertised server voices from the current connection's capability probe
+  (ADR-011). The draft's explicit opt-in binds a voice to an opaque connection
+  identity. Reconnecting, losing eligibility, or losing the selected voice
+  clears that choice and restores the saved local voice. The retained owner
+  validates the choice at admission and again before dispatch. An accepted
+  request supersedes its predecessor, and Confirm follows only its accepted
+  request's progress and outcome across Activity recreation. A named result
+  waits for any earlier Library reconciliation and joins or starts a fresh pull
+  on the submitting connection before completion. Once admitted, the pull
+  belongs to that connection. Matching-epoch expiry fails the active request.
 - **Download admission** - the Library submits only the Oration's ID and
   creation time and uses both for progress and repeat-tap suppression. The sync
   coordinator reserves a session child before waiting for Oration publication,

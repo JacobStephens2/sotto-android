@@ -2,6 +2,7 @@ package page.stephens.sotto.shell.ui
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -38,7 +40,11 @@ import page.stephens.sotto.engine.store.OrationIdentity
 import page.stephens.sotto.engine.store.SottoDatabase
 import page.stephens.sotto.shell.service.NarrationCoordinatorProvider
 import page.stephens.sotto.shell.sync.ServerAccount
+import page.stephens.sotto.shell.sync.ServerNarrationAdmission
+import page.stephens.sotto.shell.sync.ServerNarrationOffer
+import page.stephens.sotto.shell.sync.ServerNarrationSelection
 import page.stephens.sotto.shell.sync.ServerNarrationState
+import page.stephens.sotto.shell.sync.SyncConnectionId
 import page.stephens.sotto.shell.sync.SyncCoordinator
 import page.stephens.sotto.shell.sync.SyncCoordinatorProvider
 import page.stephens.sotto.shell.sync.SyncState
@@ -338,18 +344,80 @@ class SyncUiTest {
     }
 
     @Test
+    fun `confirm clears opt-in after reconnecting to the same account`() {
+        val account = ServerAccount("reader@example.com", true, listOf("onyx"), "onyx")
+        fake.setConnected(account.email, account)
+        ActivityScenario.launch<SottoActivity>(sharedDraft()).use { scenario ->
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Name").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Narrate").assertExists()
+            compose.onNodeWithText("Narrate on the server (OpenAI)").performClick()
+            compose.onNodeWithText("Onyx · deep").assertIsDisplayed()
+            scenario.recreate()
+            compose.onNodeWithText("Narrate on server").assertExists()
+            val probesBeforeReconnect = fake.accountProbes.get()
+            fake.setConnected(account.email, account)
+            compose.waitForIdle()
+            compose.onNodeWithText("Heart · US female").assertIsDisplayed()
+            compose.onNodeWithText("Narrate").assertExists()
+            assertEquals(probesBeforeReconnect + 1, fake.accountProbes.get())
+        }
+    }
+
+    @Test
+    fun `confirm restores the local voice when the selected server voice or eligibility disappears`() {
+        val account = ServerAccount("reader@example.com", true, listOf("onyx", "alloy"), "alloy")
+        fake.setConnected(account.email, account)
+        ActivityScenario.launch<SottoActivity>(sharedDraft()).use {
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Name").fetchSemanticsNodes().isNotEmpty() }
+            // The first unselected local voice is Bella.
+            compose.onAllNodesWithText("choose")[0].performScrollTo().performClick()
+            compose.onNodeWithText("Narrate on the server (OpenAI)").performScrollTo().performClick()
+            compose.onNodeWithText("Onyx · deep").assertIsDisplayed()
+            fake.setCapabilities(account.copy(openaiVoices = listOf("alloy")))
+            compose.onNodeWithText("Narrate").assertExists()
+            fake.setCapabilities(account)
+            compose.onNodeWithText("Narrate").assertExists()
+
+            compose.onNodeWithText("Narrate on the server (OpenAI)").performClick()
+            fake.setCapabilities(account.copy(mayOpenai = false))
+            compose.onNodeWithText("Narrate on the server (OpenAI)").assertDoesNotExist()
+            fake.setCapabilities(account)
+            compose.onNodeWithText("Narrate").performScrollTo().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("+  Write").fetchSemanticsNodes().isNotEmpty() }
+            val row = runBlocking(Dispatchers.IO) { SottoDatabase.open(app).orations().all().single() }
+            assertEquals("af_bella", row.voiceId)
+            assertNull(fake.acceptedSelection)
+        }
+    }
+
+    @Test
+    fun `an obsolete server button rejects the submission and keeps the draft`() {
+        val account = ServerAccount("reader@example.com", true, listOf("onyx"), "onyx")
+        fake.setConnected(account.email, account)
+        ActivityScenario.launch<SottoActivity>(sharedDraft()).use {
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Name").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Narrate on the server (OpenAI)").performClick()
+            val submit = compose.onNodeWithText("Narrate on server").performScrollTo()
+                .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            compose.runOnIdle {
+                fake.setConnected(account.email, account)
+                assertTrue(submit())
+            }
+            compose.onNodeWithText("This server voice is no longer available.").assertExists()
+            compose.onNodeWithText("New oration").assertIsDisplayed()
+            compose.onNodeWithText("Narrate").assertExists()
+            assertNull(fake.acceptedSelection)
+            assertTrue(runBlocking(Dispatchers.IO) { SottoDatabase.open(app).orations().all().isEmpty() })
+        }
+    }
+
+    @Test
     fun `confirm tracks matched server narration across recreation and ignores unmatched completion`() {
-        fake.setConnected("reader@example.com", capabilities = ServerAccount("reader@example.com", true, listOf("onyx"), "onyx"))
+        fake.setConnected("reader@example.com", ServerAccount("reader@example.com", true, listOf("onyx", "alloy"), "alloy"))
         // Seed a stale Completed state from an earlier screen; Confirm must NOT prematurely auto-close!
         fake.setNarrationState(ServerNarrationState.Completed(requestId = "stale-req", name = "old.aac"))
 
-        val sendIntent = Intent(app, SottoActivity::class.java).apply {
-            action = Intent.ACTION_SEND
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "A brand new shared passage worth listening to.")
-        }
-
-        ActivityScenario.launch<SottoActivity>(sendIntent).use { scenario ->
+        ActivityScenario.launch<SottoActivity>(sharedDraft()).use { scenario ->
             compose.waitUntil(10_000) { compose.onAllNodesWithText("Name").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("New oration").assertIsDisplayed()
             compose.onNodeWithText("Narrate on the server (OpenAI)").performClick()
@@ -358,15 +426,20 @@ class SyncUiTest {
             fake.narrateIdToReturn = "req-1"
             compose.onNodeWithText("Narrate on server").performScrollTo().performClick()
             compose.waitForIdle()
+            assertEquals(ServerNarrationSelection(checkNotNull(fake.state.value.connectionId), "onyx"), fake.acceptedSelection)
 
             // Coordinator advances to polling 60%; recreate() preserves Confirm state and progress.
-            fake.setNarrationState(ServerNarrationState.Polling("req-1", "job-1", "A brand new shared", 60))
+            fake.setNarrationState(ServerNarrationState.Progress("req-1", 60))
             compose.waitForIdle()
-            compose.onNodeWithText("Narrating on server · 60%").assertIsDisplayed()
+            compose.onNodeWithText("Narrating on server · 60%").performScrollTo().assertIsDisplayed()
 
             scenario.recreate()
             compose.waitForIdle()
-            compose.onNodeWithText("Narrating on server · 60%").assertIsDisplayed()
+            compose.onNodeWithText("Narrating on server · 60%").performScrollTo().assertIsDisplayed()
+
+            fake.setNarrationState(ServerNarrationState.Completed("unmatched", "other.aac"))
+            compose.onNodeWithText("New oration").assertIsDisplayed()
+            assertTrue(fake.acknowledgedRequestIds.isEmpty())
 
             // Matched completion acknowledges request and closes Confirm back to Library.
             fake.setNarrationState(ServerNarrationState.Completed("req-1", "brand-new.aac"))
@@ -403,6 +476,12 @@ class SyncUiTest {
         }
     }
 
+    private fun sharedDraft(): Intent = Intent(app, SottoActivity::class.java).apply {
+        action = Intent.ACTION_SEND
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, "A sample passage about the night sky.")
+    }
+
     private class FakeSyncCoordinator : SyncCoordinator {
         private val _state = MutableStateFlow(SyncState(initialized = true))
         override val state: StateFlow<SyncState> = _state.asStateFlow()
@@ -412,21 +491,40 @@ class SyncUiTest {
         var nextDownload: suspend (OrationIdentity) -> Result<Unit> = { Result.success(Unit) }
         var nextUpload: suspend () -> Result<String> = { Result.success("Uploaded") }
         var narrateIdToReturn: String = "req-default"
+        var acceptedSelection: ServerNarrationSelection? = null
+        val accountProbes = AtomicInteger(0)
         val downloadCalls = AtomicInteger(0)
         val uploadCalls = AtomicInteger(0)
         var lastUpload: OrationIdentity? = null
         val acknowledgedRequestIds = mutableListOf<String>()
+        private var account: ServerAccount? = null
+        private var connectionNumber = 0
 
         fun setConnected(email: String, capabilities: ServerAccount? = null) {
+            val connectionId = SyncConnectionId("connection-${++connectionNumber}")
+            account = capabilities
             _state.update {
                 it.copy(
                     accountEmail = email,
                     serverUrl = "https://example.test",
-                    capabilities = capabilities,
+                    connectionId = connectionId,
+                    serverNarrationOffer = offerFor(connectionId, capabilities),
                     authStatus = null,
+                    serverNarration = ServerNarrationState.Idle,
                 )
             }
         }
+
+        fun setCapabilities(capabilities: ServerAccount) {
+            account = capabilities
+            _state.update {
+                it.copy(serverNarrationOffer = offerFor(checkNotNull(it.connectionId), capabilities))
+            }
+        }
+
+        private fun offerFor(connectionId: SyncConnectionId, capabilities: ServerAccount?): ServerNarrationOffer? =
+            capabilities?.takeIf { it.mayOpenai && it.openaiVoices.isNotEmpty() }
+                ?.let { ServerNarrationOffer(connectionId, it.openaiVoices) }
 
         fun setAccountSyncStatus(msg: String?) {
             _state.update { it.copy(syncingLibrary = false, accountSyncStatus = msg) }
@@ -461,11 +559,13 @@ class SyncUiTest {
         }
 
         override suspend fun disconnect(): String {
+            account = null
             _state.update {
                 it.copy(
                     accountEmail = null,
                     serverUrl = null,
-                    capabilities = null,
+                    connectionId = null,
+                    serverNarrationOffer = null,
                     authBusy = false,
                     authStatus = "Disconnected.",
                     accountSyncStatus = null,
@@ -498,19 +598,32 @@ class SyncUiTest {
             return nextUpload()
         }
 
-        override suspend fun refreshAccount(force: Boolean): Result<ServerAccount> =
-            _state.value.capabilities?.let { Result.success(it) }
+        override suspend fun refreshAccount(force: Boolean): Result<ServerAccount> {
+            accountProbes.incrementAndGet()
+            return account?.let { Result.success(it) }
                 ?: Result.failure(IllegalStateException("no capabilities"))
-
-        override fun narrateOnServer(text: String, voice: String, title: String): String {
-            val id = narrateIdToReturn
-            _state.update { it.copy(serverNarration = ServerNarrationState.Submitting(id, title)) }
-            return id
         }
 
-        override fun acknowledgeServerNarration(requestId: String) {
+        override fun narrateOnServer(
+            text: String,
+            title: String,
+            selection: ServerNarrationSelection,
+        ): ServerNarrationAdmission {
+            if (_state.value.serverNarrationOffer?.accepts(selection) != true) {
+                return ServerNarrationAdmission.Rejected("This server voice is no longer available.")
+            }
+            acceptedSelection = selection
+            val id = narrateIdToReturn
+            _state.update { it.copy(serverNarration = ServerNarrationState.Progress(id, 0)) }
+            return ServerNarrationAdmission.Accepted(id)
+        }
+
+        override fun acknowledgeServerNarration(requestId: String): Boolean {
+            val current = _state.value.serverNarration
+            if (current.requestIdOrNull != requestId || current is ServerNarrationState.Progress) return false
             acknowledgedRequestIds.add(requestId)
             _state.update { it.copy(serverNarration = ServerNarrationState.Idle) }
+            return true
         }
 
         override fun shutdown(): Deferred<Unit> = CompletableDeferred(Unit)

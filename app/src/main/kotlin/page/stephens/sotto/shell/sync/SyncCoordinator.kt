@@ -17,20 +17,27 @@ data class ServerAccount(
     val defaultVoice: String,
 )
 
-/** A server narration job in flight (POST /api/v1/narrate then poll). `name` is
- *  the Library filename, set only once the result has been saved server-side. */
-data class ServerJob(val status: String, val pct: Int, val name: String?, val error: String?)
+@JvmInline
+value class SyncConnectionId(val value: String)
+
+data class ServerNarrationOffer(val connectionId: SyncConnectionId, val voices: List<String>) {
+    fun accepts(selection: ServerNarrationSelection): Boolean =
+        selection.connectionId == connectionId && selection.voice in voices
+}
+
+data class ServerNarrationSelection(val connectionId: SyncConnectionId, val voice: String)
+
+sealed interface ServerNarrationAdmission {
+    data class Accepted(val requestId: String) : ServerNarrationAdmission
+    data class Rejected(val reason: String) : ServerNarrationAdmission
+}
 
 /** Server-side OpenAI narration lifecycle owned by [SyncCoordinator] across Activity recreation. */
 sealed interface ServerNarrationState {
     val requestIdOrNull: String? get() = null
 
     data object Idle : ServerNarrationState
-    data class Submitting(val requestId: String, val title: String) : ServerNarrationState {
-        override val requestIdOrNull: String get() = requestId
-    }
-
-    data class Polling(val requestId: String, val jobId: String, val title: String, val pct: Int) : ServerNarrationState {
+    data class Progress(val requestId: String, val pct: Int) : ServerNarrationState {
         override val requestIdOrNull: String get() = requestId
     }
 
@@ -48,7 +55,8 @@ data class SyncState(
     val initialized: Boolean = false,
     val accountEmail: String? = null,
     val serverUrl: String? = null,
-    val capabilities: ServerAccount? = null,
+    val connectionId: SyncConnectionId? = null,
+    val serverNarrationOffer: ServerNarrationOffer? = null,
     val syncingLibrary: Boolean = false,
     val activeDownloads: Map<OrationIdentity, Int> = emptyMap(),
     val activeUploads: Set<OrationIdentity> = emptySet(),
@@ -69,8 +77,8 @@ interface SyncCoordinator {
     suspend fun download(identity: OrationIdentity): Result<Unit>
     suspend fun upload(orationId: String, expectedCreatedAt: Long): Result<String>
     suspend fun refreshAccount(force: Boolean = false): Result<ServerAccount>
-    fun narrateOnServer(text: String, voice: String, title: String): String
-    fun acknowledgeServerNarration(requestId: String)
+    fun narrateOnServer(text: String, title: String, selection: ServerNarrationSelection): ServerNarrationAdmission
+    fun acknowledgeServerNarration(requestId: String): Boolean
     fun shutdown(): Deferred<Unit>
 }
 

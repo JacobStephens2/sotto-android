@@ -94,13 +94,20 @@
     progress and results, with only the replacement's bytes and downloaded log
     committed. Also cover upload admission from current Room metadata, transfer
     sharing and reconciliation, identity-fenced linking, and bounded server
-    narration polling edge cases.
+    narration polling edge cases. At the coordinator interface, hold dispatch,
+    polling, account probes, and Library responses to check stale offer rejection,
+    request supersession, matching and stale `401` responses, and a fresh pull
+    after an older snapshot. Assert which account and voice reach the server,
+    request-scoped outcomes, credentials, and the Room row after completion.
   - `SyncUiTest`: Robolectric Compose caller coverage for Account connection/sync
     across recreation and off-main disconnect, Library download progress across
     recreation, repeat-tap suppression, replacement taps during old progress,
     failure toasts, and refresh feedback, live Oration sheet
-    selection and upload progress with result toasts, and Confirm capability
-    refresh and requestId-matched server narration across recreation.
+    selection and upload progress with result toasts. Confirm coverage exercises
+    on-device default, explicit advertised voice selection, capability refresh
+    on reconnect, lost eligibility, preservation of the local voice, stale
+    submission rejection, and request-matched progress and completion across
+    recreation.
 
 **2. Instrumented tests (Room + engine, emulator x86_64 debug variant)**
 - Resume correctness: kill the process mid-narration at randomized chunk
