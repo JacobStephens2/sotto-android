@@ -5,12 +5,14 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -52,7 +54,7 @@ class SyncCoordinatorTest {
     private lateinit var narrationFacts: MutableStateFlow<NarrationFacts>
     private lateinit var store: InMemoryCredentialStore
     private lateinit var server: FakeRemoteServer
-    private val coordinators = mutableListOf<RealSyncCoordinator>()
+    private val coordinators = mutableListOf<SyncCoordinator>()
     private var nowMs = 1_000_000L
     private val nextId = AtomicInteger(1)
     private lateinit var publication: OrationPublication
@@ -84,19 +86,26 @@ class SyncCoordinatorTest {
         pollIntervalMs: Long = 5L,
         maxPollFailures: Int = 3,
         clock: () -> Long = { nowMs },
-    ): RealSyncCoordinator = RealSyncCoordinator(
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ): SyncCoordinator = RealSyncCoordinator(
         db = db,
         filesDir = filesDir,
         api = server,
         credentials = store,
         narrationFacts = narrationFacts,
         publication = publication,
-        ioDispatcher = Dispatchers.IO,
+        ioDispatcher = ioDispatcher,
         clock = clock,
         idGenerator = { "id-${nextId.getAndIncrement()}" },
         pollIntervalMs = pollIntervalMs,
         maxPollFailures = maxPollFailures,
     ).also { coordinators.add(it) }
+
+    private fun SyncCoordinator.serverSelection(voice: String = "onyx"): ServerNarrationSelection =
+        checkNotNull(state.value.serverNarrationOffer?.selectionFor(voice))
+
+    private fun SyncCoordinator.submitNarration(text: String, title: String): String =
+        (narrateOnServer(text, title, serverSelection()) as ServerNarrationAdmission.Accepted).requestId
 
     @Test
     fun `startup sweeps abandoned staging directories and loads saved credentials`() = runBlocking {
@@ -174,7 +183,7 @@ class SyncCoordinatorTest {
     }
 
     @Test
-    fun `active-epoch 401 clears credentials while stale-epoch 401 preserves newer session`() = runBlocking {
+    fun `Library 401 expires only its originating connection and that connection's active narration`() = runBlocking {
         val coord = buildCoordinator()
         coord.awaitInitialized()
         assertTrue(coord.connect("http://s1", "a@example.com", "pw1").isSuccess)
@@ -184,32 +193,44 @@ class SyncCoordinatorTest {
         server.onLibrary = { token ->
             if (token == "tok-a@example.com") {
                 epoch1Started.complete(Unit)
-                releaseEpoch1.await()
-                throw UnauthorizedApiException("revoked epoch 1")
+                withContext(NonCancellable) {
+                    releaseEpoch1.await()
+                    throw UnauthorizedApiException("revoked epoch 1")
+                }
             }
-            listOf(RemoteEntry("new.aac", "New", 5, 1, "af_heart", 10, 1, 50, false))
+            throw UnauthorizedApiException("revoked epoch 2")
         }
 
         val staleSync = async { coord.syncNow() }
-        epoch1Started.await()
+        val request = try {
+            withTimeout(2_000) { epoch1Started.await() }
+            val replacement = async { coord.connect("http://s2", "b@example.com", "pw2") }
+            try {
+                withTimeout(2_000) { coord.state.first { it.accountEmail == "b@example.com" } }
+                assertTrue(coord.refreshAccount().isSuccess)
+                server.onJobStatus = { awaitCancellation() }
+                coord.submitNarration("New account text", "New account oration")
+            } finally {
+                releaseEpoch1.complete(Unit)
+                assertTrue(replacement.await().isSuccess)
+            }
+        } finally {
+            releaseEpoch1.complete(Unit)
+        }
 
-        // Disconnect and connect as newer epoch while epoch 1 request is still blocked.
-        coord.disconnect()
-        assertTrue(coord.connect("http://s2", "b@example.com", "pw2").isSuccess)
-        releaseEpoch1.complete(Unit)
-
-        assertTrue(staleSync.await().isFailure)
-        // Newer session credentials must remain intact!
+        assertTrue(staleSync.await().exceptionOrNull() is UnauthorizedApiException)
         assertEquals("b@example.com", coord.state.value.accountEmail)
         assertEquals("tok-b@example.com", store.load()?.token)
+        assertEquals(ServerNarrationState.Progress(request, 0), coord.state.value.serverNarration)
 
-        // Now an active-epoch 401 must log out epoch 2 and clear credentials.
-        server.onLibrary = { throw UnauthorizedApiException("revoked epoch 2") }
         val activeFail = coord.syncNow()
         assertTrue(activeFail.isFailure)
         assertNull(coord.state.value.accountEmail)
         assertNull(store.load())
-        assertTrue(coord.state.value.authStatus.orEmpty().contains("expired", ignoreCase = true))
+        assertEquals(
+            ServerNarrationState.Failed(request, "Session expired - reconnect your account."),
+            coord.state.value.serverNarration,
+        )
     }
 
     @Test
@@ -947,10 +968,61 @@ class SyncCoordinatorTest {
     }
 
     @Test
+    fun `server narration pulls a fresh Library after an older snapshot`() = runBlocking {
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val coord = buildCoordinator(ioDispatcher = dispatcher)
+            assertTrue(coord.connect("https://example.test", "reader@example.com", "pw").isSuccess)
+            assertTrue(coord.refreshAccount().isSuccess)
+            val oldSnapshotTaken = CompletableDeferred<Unit>()
+            val releaseOldSnapshot = CompletableDeferred<Unit>()
+            val terminalPoll = CompletableDeferred<Unit>()
+            val pulls = mutableListOf<String>()
+            server.onLibrary = { token ->
+                pulls += token
+                if (pulls.size == 1) {
+                    oldSnapshotTaken.complete(Unit)
+                    releaseOldSnapshot.await()
+                    emptyList()
+                } else {
+                    listOf(RemoteEntry("new.aac", "New oration", 10, 2, "onyx", 4096, 2, 123, true))
+                }
+            }
+            server.onJobStatus = {
+                terminalPoll.complete(Unit)
+                ServerJob("done", 100, "new.aac", null)
+            }
+
+            try {
+                val oldSync = async { coord.syncNow() }
+                try {
+                    withTimeout(2_000) { oldSnapshotTaken.await() }
+                    coord.submitNarration("Faux document", "New oration")
+                    withTimeout(2_000) { terminalPoll.await() }
+                    // The dispatcher drains the poll handler before the older pull can finish.
+                    withContext(dispatcher) { assertEquals(1, pulls.size) }
+                } finally {
+                    releaseOldSnapshot.complete(Unit)
+                }
+                assertTrue(oldSync.await().isSuccess)
+                val completed = withTimeout(2_000) {
+                    coord.state.first { it.serverNarration is ServerNarrationState.Completed }
+                }.serverNarration as ServerNarrationState.Completed
+                assertEquals("new.aac", completed.name)
+                assertNull(completed.syncError)
+                assertEquals(listOf("tok-reader@example.com", "tok-reader@example.com"), pulls)
+                assertEquals("New oration", db.orations().byServerName("new.aac")?.title)
+            } finally {
+                coord.shutdown().await()
+            }
+        }
+    }
+
+    @Test
     fun `server narration state machine reconciles on done and fails loudly on bad terminal or poll errors`() = runBlocking {
         val coord = buildCoordinator(pollIntervalMs = 5L, maxPollFailures = 3)
         coord.awaitInitialized()
         coord.connect("http://s", "a@example.com", "pw")
+        assertTrue(coord.refreshAccount().isSuccess)
 
         // 1. Success path: transient failures reset after a good poll, then "done" + name triggers syncNow
         val pollSeq = ArrayDeque(
@@ -965,7 +1037,7 @@ class SyncCoordinatorTest {
         server.onJobStatus = { pollSeq.removeFirst().getOrThrow() }
         server.libraryEntries = listOf(RemoteEntry("nar.aac", "Server Story", 120, 30, "onyx", 4096, 30, 888L, true))
 
-        val req1 = coord.narrateOnServer("hello world", "onyx", "Server Story")
+        val req1 = coord.submitNarration("hello world", "Server Story")
         withTimeout(2_000) {
             while (coord.state.value.serverNarration !is ServerNarrationState.Completed) {
                 kotlinx.coroutines.delay(5)
@@ -978,6 +1050,15 @@ class SyncCoordinatorTest {
         coord.acknowledgeServerNarration(req1)
         assertEquals(ServerNarrationState.Idle, coord.state.value.serverNarration)
 
+        server.onJobStatus = { ServerJob("done", 100, "nar.aac", null) }
+        server.onLibrary = { throw IOException("Library unavailable") }
+        val warningRequest = coord.submitNarration("Faux document", "With warning")
+        val warning = withTimeout(2_000) {
+            coord.state.first { it.serverNarration is ServerNarrationState.Completed }.serverNarration
+        }
+        assertEquals(ServerNarrationState.Completed(warningRequest, "nar.aac", "Library unavailable"), warning)
+        assertTrue(coord.acknowledgeServerNarration(warningRequest))
+
         // 2. Loud failures across all edge conditions
         val failureCases = listOf<() -> ServerJob>(
             { ServerJob("stopped", 20, null, null) },
@@ -989,7 +1070,7 @@ class SyncCoordinatorTest {
         )
         for (caseFn in failureCases) {
             server.onJobStatus = { caseFn() }
-            val req = coord.narrateOnServer("body", "onyx", "Case")
+            val req = coord.submitNarration("body", "Case")
             withTimeout(2_000) {
                 while (coord.state.value.serverNarration !is ServerNarrationState.Failed) {
                     kotlinx.coroutines.delay(5)
@@ -1003,42 +1084,288 @@ class SyncCoordinatorTest {
 
         // 3. 401 expires session and terminates loudly
         server.onJobStatus = { throw UnauthorizedApiException("expired") }
-        coord.narrateOnServer("body", "onyx", "Auth Fail")
+        val expiredId = coord.submitNarration("body", "Auth Fail")
         withTimeout(2_000) {
             while (coord.state.value.serverNarration !is ServerNarrationState.Failed) {
                 kotlinx.coroutines.delay(5)
             }
         }
         assertNull(coord.state.value.accountEmail)
+        assertEquals(
+            ServerNarrationState.Failed(expiredId, "Session expired - reconnect your account."),
+            coord.state.value.serverNarration,
+        )
+        withTimeout(2_000) { while (store.load() != null) kotlinx.coroutines.delay(5) }
         assertNull(store.load())
     }
 
     @Test
-    fun `narrateOnServer does not return active job requestId for a different request`() = runBlocking {
+    fun `a superseded reservation sends no POST and rejection preserves the current request`() = runBlocking {
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val coord = buildCoordinator(ioDispatcher = dispatcher)
+            assertTrue(coord.connect("https://example.test", "user@example.com", "pw").isSuccess)
+            assertTrue(coord.refreshAccount().isSuccess)
+            try {
+                val (first, second) = withContext(dispatcher) {
+                    val first = coord.submitNarration("first text", "First")
+                    assertEquals(ServerNarrationState.Progress(first, 0), coord.state.value.serverNarration)
+                    val invalid = coord.serverSelection().copy(voice = "af_heart")
+                    val rejected = coord.narrateOnServer("invalid text", "Invalid", invalid)
+                    assertTrue(rejected is ServerNarrationAdmission.Rejected)
+                    assertEquals(ServerNarrationState.Progress(first, 0), coord.state.value.serverNarration)
+                    val second = coord.submitNarration("second text", "Second")
+                    assertTrue(server.narrationPosts.isEmpty())
+                    first to second
+                }
+                org.junit.Assert.assertNotEquals(first, second)
+                val done = withTimeout(2_000) {
+                    coord.state.first { it.serverNarration is ServerNarrationState.Completed }
+                }
+                assertEquals(second, done.serverNarration.requestIdOrNull)
+                assertEquals(
+                    listOf(NarrationPost("tok-user@example.com", "second text", "onyx", "Second")),
+                    server.narrationPosts,
+                )
+                assertFalse(coord.acknowledgeServerNarration(first))
+                assertEquals(done.serverNarration, coord.state.value.serverNarration)
+                assertTrue(coord.acknowledgeServerNarration(second))
+            } finally {
+                coord.shutdown().await()
+            }
+        }
+    }
+
+    @Test
+    fun `a same-email reconnect rejects the old offer and ignores its late capability response`() = runBlocking {
         val coord = buildCoordinator()
-        coord.awaitInitialized()
-        assertTrue(coord.connect("https://example.test", "user@example.com", "pw").isSuccess)
+        assertTrue(coord.connect("https://example.test", "reader@example.com", "pw").isSuccess)
+        assertTrue(coord.refreshAccount().isSuccess)
+        val oldSelection = coord.serverSelection()
+        val oldProbeStarted = CompletableDeferred<Unit>()
+        val releaseOldProbe = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        server.onAccount = {
+            if (calls.incrementAndGet() == 1) {
+                withContext(NonCancellable) {
+                    oldProbeStarted.complete(Unit)
+                    releaseOldProbe.await()
+                    ServerAccount("reader@example.com", true, listOf("echo"), "echo")
+                }
+            } else {
+                ServerAccount("reader@example.com", true, listOf("onyx", "alloy"), "alloy")
+            }
+        }
+        val oldProbe = async { runCatching { coord.refreshAccount(force = true) } }
+        try {
+            withTimeout(2_000) { oldProbeStarted.await() }
+            val reconnect = async { coord.connect("https://example.test", "reader@example.com", "pw") }
+            try {
+                withTimeout(2_000) { coord.state.first { it.connectionId != oldSelection.connectionId } }
+                assertNull(coord.state.value.serverNarrationOffer)
+                assertTrue(coord.refreshAccount().isSuccess)
+                assertTrue(coord.narrateOnServer("Old text", "Old choice", oldSelection) is ServerNarrationAdmission.Rejected)
+                assertTrue(server.narrationPosts.isEmpty())
+            } finally {
+                releaseOldProbe.complete(Unit)
+                assertTrue(reconnect.await().isSuccess)
+            }
+        } finally {
+            releaseOldProbe.complete(Unit)
+        }
+        oldProbe.await()
+        assertEquals(listOf("onyx", "alloy"), coord.state.value.serverNarrationOffer?.voices)
+        val selection = coord.serverSelection("alloy")
+        assertTrue(coord.narrateOnServer("New text", "New choice", selection) is ServerNarrationAdmission.Accepted)
+        withTimeout(2_000) { coord.state.first { it.serverNarration is ServerNarrationState.Completed } }
+        assertEquals(listOf(NarrationPost("tok-reader@example.com", "New text", "alloy", "New choice")), server.narrationPosts)
+    }
 
-        val pollGate = CompletableDeferred<ServerJob>()
-        server.onJobStatus = { pollGate.await() }
-
-        val firstReqId = coord.narrateOnServer("first text", "onyx", "First")
-        withTimeout(2_000) {
-            while (coord.state.value.serverNarration !is ServerNarrationState.Polling) {
-                kotlinx.coroutines.delay(5)
+    @Test
+    fun `an older capability response cannot restore eligibility on the same connection`() = runBlocking {
+        val coord = buildCoordinator()
+        val email = "reader@example.com"
+        assertTrue(coord.connect("https://example.test", email, "pw").isSuccess)
+        val olderProbeStarted = CompletableDeferred<Unit>()
+        val releaseOlderProbe = CompletableDeferred<Unit>()
+        val probes = AtomicInteger()
+        server.onAccount = {
+            if (probes.incrementAndGet() == 1) {
+                olderProbeStarted.complete(Unit)
+                releaseOlderProbe.await()
+                ServerAccount(email, true, listOf("onyx"), "onyx")
+            } else {
+                ServerAccount(email, false, emptyList(), "af_heart")
             }
         }
 
-        val secondReqId = coord.narrateOnServer("second text", "onyx", "Second")
-        pollGate.complete(ServerJob("done", 100, "nar.aac", null))
+        val olderProbe = async { coord.refreshAccount() }
+        try {
+            withTimeout(2_000) { olderProbeStarted.await() }
+            assertTrue(withTimeout(2_000) { coord.refreshAccount() }.isSuccess)
+            assertNull(coord.state.value.serverNarrationOffer)
+        } finally {
+            releaseOlderProbe.complete(Unit)
+        }
+        withTimeout(2_000) { olderProbe.await() }
+        assertNull(coord.state.value.serverNarrationOffer)
+    }
 
-        org.junit.Assert.assertNotEquals(firstReqId, secondReqId)
-        withTimeout(2_000) {
-            while (coord.state.value.serverNarration !is ServerNarrationState.Completed) {
-                kotlinx.coroutines.delay(5)
+    @Test
+    fun `a late named poll cannot reconcile or complete a replacement request`() = runBlocking {
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val coord = buildCoordinator(ioDispatcher = dispatcher)
+            assertTrue(coord.connect("https://example.test", "reader@example.com", "pw").isSuccess)
+            assertTrue(coord.refreshAccount().isSuccess)
+            val firstPollStarted = CompletableDeferred<Unit>()
+            val releaseFirst = CompletableDeferred<Unit>()
+            val secondPollStarted = CompletableDeferred<Unit>()
+            val releaseSecond = CompletableDeferred<Unit>()
+            val pulls = AtomicInteger()
+            server.onLibrary = {
+                pulls.incrementAndGet()
+                listOf(RemoteEntry("new.aac", "New oration", 10, 2, "onyx", 4096, 2, 123, true))
+            }
+            server.onJobStatus = { submittedTitle ->
+                if (submittedTitle == "First") {
+                    withContext(NonCancellable) {
+                        firstPollStarted.complete(Unit)
+                        releaseFirst.await()
+                        ServerJob("done", 100, "old.aac", null)
+                    }
+                } else {
+                    secondPollStarted.complete(Unit)
+                    releaseSecond.await()
+                    ServerJob("done", 100, "new.aac", null)
+                }
+            }
+            try {
+                val first = coord.submitNarration("First body", "First")
+                withTimeout(2_000) { firstPollStarted.await() }
+                val second = coord.submitNarration("Second body", "Second")
+                withTimeout(2_000) { secondPollStarted.await() }
+                releaseFirst.complete(Unit)
+                withContext(dispatcher) {
+                    assertEquals(0, pulls.get())
+                    assertEquals(ServerNarrationState.Progress(second, 0), coord.state.value.serverNarration)
+                }
+                releaseSecond.complete(Unit)
+                val done = withTimeout(2_000) {
+                    coord.state.first { it.serverNarration is ServerNarrationState.Completed }.serverNarration
+                }
+                assertEquals(ServerNarrationState.Completed(second, "new.aac"), done)
+                assertFalse(coord.acknowledgeServerNarration(first))
+                assertEquals(1, pulls.get())
+                assertEquals("New oration", db.orations().byServerName("new.aac")?.title)
+            } finally {
+                releaseFirst.complete(Unit)
+                coord.shutdown().await()
             }
         }
-        assertEquals(secondReqId, (coord.state.value.serverNarration as ServerNarrationState.Completed).requestId)
+    }
+
+    @Test
+    fun `a capability change before dispatch rejects a reserved server submission`() = runBlocking {
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val coord = buildCoordinator(ioDispatcher = dispatcher)
+            assertTrue(coord.connect("https://example.test", "reader@example.com", "pw").isSuccess)
+            assertTrue(coord.refreshAccount().isSuccess)
+            val probeStarted = CompletableDeferred<Unit>()
+            val probeResponse = CompletableDeferred<ServerAccount>()
+            server.onAccount = {
+                probeStarted.complete(Unit)
+                probeResponse.await()
+            }
+            try {
+                val refresh = async { coord.refreshAccount(force = true) }
+                withTimeout(2_000) { probeStarted.await() }
+                val request = withContext(dispatcher) {
+                    probeResponse.complete(ServerAccount("reader@example.com", true, emptyList(), "af_heart"))
+                    coord.submitNarration("Faux document", "Reserved")
+                }
+                assertTrue(refresh.await().isSuccess)
+                val failed = withTimeout(2_000) {
+                    coord.state.first { it.serverNarration is ServerNarrationState.Failed }
+                }
+                assertEquals(request, failed.serverNarration.requestIdOrNull)
+                assertNull(failed.serverNarrationOffer)
+                assertTrue(server.narrationPosts.isEmpty())
+                withContext(dispatcher) {
+                    val failures = db.joblog().recent().filter { it.title == "Reserved" && it.event == "error" }
+                    assertEquals(1, failures.size)
+                }
+            } finally {
+                coord.shutdown().await()
+            }
+        }
+    }
+
+    @Test
+    fun `withdrawn voice requires fresh opt-in after it returns`() = runBlocking {
+        val coord = buildCoordinator()
+        val email = "reader@example.com"
+        assertTrue(coord.connect("https://example.test", email, "pw").isSuccess)
+        assertTrue(coord.refreshAccount().isSuccess)
+        val oldSelection = coord.serverSelection("onyx")
+
+        server.onAccount = { ServerAccount(email, true, listOf("alloy"), "alloy") }
+        assertTrue(coord.refreshAccount(force = true).isSuccess)
+        assertEquals(listOf("alloy"), coord.state.value.serverNarrationOffer?.voices)
+
+        server.onAccount = { ServerAccount(email, true, listOf("onyx"), "onyx") }
+        assertTrue(coord.refreshAccount(force = true).isSuccess)
+        assertEquals(listOf("onyx"), coord.state.value.serverNarrationOffer?.voices)
+
+        val admission = coord.narrateOnServer("A draft", "Draft", oldSelection)
+        assertTrue(admission is ServerNarrationAdmission.Rejected)
+        assertTrue(server.narrationPosts.isEmpty())
+    }
+
+    @Test
+    fun `a replaced request waiting for an older Library pull never starts a fresh pull`() = runBlocking {
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { dispatcher ->
+            val coord = buildCoordinator(ioDispatcher = dispatcher)
+            assertTrue(coord.connect("https://example.test", "reader@example.com", "pw").isSuccess)
+            assertTrue(coord.refreshAccount().isSuccess)
+            val oldPullStarted = CompletableDeferred<Unit>()
+            val releaseOldPull = CompletableDeferred<Unit>()
+            val terminalPoll = CompletableDeferred<Unit>()
+            val pulls = AtomicInteger()
+            server.onLibrary = {
+                pulls.incrementAndGet()
+                oldPullStarted.complete(Unit)
+                releaseOldPull.await()
+                emptyList()
+            }
+            server.onJobStatus = { submittedTitle ->
+                if (submittedTitle == "First") {
+                    terminalPoll.complete(Unit)
+                    ServerJob("done", 100, "first.aac", null)
+                } else {
+                    ServerJob("stopped", 0, null, null)
+                }
+            }
+            try {
+                val oldPull = async { coord.syncNow() }
+                try {
+                    withTimeout(2_000) { oldPullStarted.await() }
+                    coord.submitNarration("First body", "First")
+                    withTimeout(2_000) { terminalPoll.await() }
+                    val second = withContext(dispatcher) { coord.submitNarration("Second body", "Second") }
+                    val failed = withTimeout(2_000) {
+                        coord.state.first { it.serverNarration is ServerNarrationState.Failed }
+                    }
+                    assertEquals(second, failed.serverNarration.requestIdOrNull)
+                    assertTrue(failed.syncingLibrary)
+                } finally {
+                    releaseOldPull.complete(Unit)
+                }
+                assertTrue(oldPull.await().isSuccess)
+                withContext(dispatcher) { assertEquals(1, pulls.get()) }
+                assertNull(db.orations().byServerName("first.aac"))
+            } finally {
+                coord.shutdown().await()
+            }
+        }
     }
 
     @Test
@@ -1123,7 +1450,8 @@ class SyncCoordinatorTest {
         val sync1 = async { coord.syncNow() }
         withTimeout(2_000) { sync1Entered.await() }
         server.onJobStatus = { throw UnauthorizedApiException("expired") }
-        coord.narrateOnServer("x", "onyx", "X")
+        assertTrue(coord.refreshAccount().isSuccess)
+        coord.submitNarration("x", "X")
         withTimeout(2_000) { while (coord.state.value.accountEmail != null) kotlinx.coroutines.delay(5) }
         assertTrue(coord.connect("https://s2.example.test", "b@example.com", "pw2").isSuccess)
         val sync2 = async { coord.syncNow() }
@@ -1236,11 +1564,14 @@ class SyncCoordinatorTest {
     }
 
     private data class UploadRequest(val name: String, val metaJson: String)
+    private data class NarrationPost(val token: String, val text: String, val voice: String, val title: String)
 
     private class FakeRemoteServer : RemoteServer {
         var libraryEntries: List<RemoteEntry> = emptyList()
         val renames = CopyOnWriteArrayList<Pair<String, String>>()
         val uploads = CopyOnWriteArrayList<UploadRequest>()
+        val narrationPosts = CopyOnWriteArrayList<NarrationPost>()
+        var onAccount: (suspend (String) -> ServerAccount)? = null
         var onLibrary: (suspend (String) -> List<RemoteEntry>)? = null
         var onDownloadAudio: (suspend (String, File, (Long) -> Unit) -> Unit)? = null
         var onDownloadText: (suspend (String, File) -> Boolean)? = null
@@ -1251,7 +1582,7 @@ class SyncCoordinatorTest {
             "tok-$email"
 
         override suspend fun account(serverUrl: String, token: String): ServerAccount =
-            ServerAccount("user@example.com", true, listOf("onyx"), "onyx")
+            onAccount?.invoke(token) ?: ServerAccount(token.removePrefix("tok-"), true, listOf("onyx"), "onyx")
 
         override suspend fun library(serverUrl: String, token: String): List<RemoteEntry> =
             onLibrary?.invoke(token) ?: libraryEntries
@@ -1294,8 +1625,10 @@ class SyncCoordinatorTest {
             renames.add(name to title)
         }
 
-        override suspend fun narrate(serverUrl: String, token: String, text: String, voice: String, title: String): String =
-            "job-1"
+        override suspend fun narrate(serverUrl: String, token: String, text: String, voice: String, title: String): String {
+            narrationPosts.add(NarrationPost(token, text, voice, title))
+            return title
+        }
 
         override suspend fun jobStatus(serverUrl: String, token: String, jobId: String): ServerJob =
             onJobStatus?.invoke(jobId) ?: ServerJob("done", 100, "nar.aac", null)

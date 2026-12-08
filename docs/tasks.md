@@ -13,7 +13,20 @@ system is still the binder caller (issue #38).
 Library download admission and progress follow the Oration's ID and creation
 time (issue #40). The narration media session gets a random per-session id so
 its session URI cannot be forged from the Media3 default id (issue #42).
-Updated 2026-12-02.
+Server narration stays with the connection and voice chosen in Confirm through
+submission, polling, and Library reconciliation (issue #44).
+Updated 2026-12-08.
+
+## Server narration request ownership (issue #44)
+
+- [x] Bind Confirm's explicit server voice selection to the connection that
+      offered it and restore the local voice when the selection becomes obsolete
+- [x] Reserve and report only the matching Server narration request, including
+      matching-connection expiry and Activity recreation
+- [x] Reconcile the submitting connection's Library with a fresh pull after a
+      named terminal result
+- [x] Cover account, request, and Library races through `SyncCoordinatorTest`
+      and `SyncUiTest` and update the governing docs
 
 ## Random media-session id (issue #42)
 

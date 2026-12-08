@@ -54,19 +54,27 @@ internal class RealSyncCoordinator(
     private val maxPollFailures: Int = 5,
 ) : SyncCoordinator {
 
-    private data class Session(
+    private class Session(
         val epoch: Long,
+        val connectionId: SyncConnectionId,
         val serverUrl: String,
         val email: String,
         val token: String,
         val job: CompletableJob,
         val scope: CoroutineScope,
-    )
+    ) {
+        var account: ServerAccount? = null
+        var latestAccountProbe = 0L
+    }
 
-    private data class InFlightSync(
-        val epoch: Long,
-        val deferred: Deferred<Result<String>>,
-    )
+    private class InFlightSync {
+        val result = CompletableDeferred<Result<String>>()
+        lateinit var job: Job
+    }
+
+    private class NarrationRequest(val session: Session, val id: String) {
+        lateinit var job: Job
+    }
 
     private class ActiveDownload(
         val job: Job,
@@ -102,7 +110,7 @@ internal class RealSyncCoordinator(
     private var currentSession: Session? = null
     private var activeConnectJob: Job? = null
     private var activeSync: InFlightSync? = null
-    private var activeNarrationJob: Job? = null
+    private val serverNarration = ServerNarration()
     private val activeDownloads = mutableMapOf<OrationIdentity, ActiveDownload>()
     private val activeUploads = mutableMapOf<String, ActiveUpload>()
 
@@ -213,28 +221,37 @@ internal class RealSyncCoordinator(
 
     override suspend fun syncNow(): Result<String> {
         initDone.await()
-        val deferred = synchronized(coordinatorLock) {
+        val flight = synchronized(coordinatorLock) {
             val session = currentSession
                 ?: return Result.failure(IllegalStateException("Not connected"))
-            val existing = activeSync
-            if (existing != null && existing.epoch == session.epoch && existing.deferred.isActive) {
-                existing.deferred
-            } else {
-                val created = CompletableDeferred<Result<String>>()
-                val job = session.scope.launch {
-                    val res = runReconciliation(session)
-                    created.complete(res)
-                }
-                job.invokeOnCompletion { err ->
-                    if (!created.isCompleted) {
-                        created.complete(Result.failure(err ?: CancellationException("Sync cancelled")))
-                    }
-                }
-                activeSync = InFlightSync(session.epoch, created)
-                created
+            reserveReconciliationLocked(session)
+        }
+        flight.job.start()
+        return flight.result.await()
+    }
+
+    private fun reserveReconciliationLocked(session: Session): InFlightSync {
+        activeSync?.let { return it }
+        val flight = InFlightSync()
+        flight.job = session.scope.launch(start = CoroutineStart.LAZY) {
+            finishReconciliation(flight, runReconciliation(session))
+        }
+        activeSync = flight
+        _state.update { it.copy(syncingLibrary = true) }
+        flight.job.invokeOnCompletion { error ->
+            if (error != null) finishReconciliation(flight, Result.failure(error))
+        }
+        return flight
+    }
+
+    private fun finishReconciliation(flight: InFlightSync, result: Result<String>) {
+        synchronized(coordinatorLock) {
+            if (activeSync === flight) {
+                activeSync = null
+                _state.update { it.copy(syncingLibrary = false) }
             }
         }
-        return deferred.await()
+        flight.result.complete(result)
     }
 
     override suspend fun download(identity: OrationIdentity): Result<Unit> {
@@ -346,85 +363,15 @@ internal class RealSyncCoordinator(
         return entry
     }
 
-    override suspend fun refreshAccount(force: Boolean): Result<ServerAccount> {
-        initDone.await()
-        val session = synchronized(coordinatorLock) { currentSession }
-            ?: return Result.failure(IllegalStateException("Not connected"))
-        val cached = _state.value.capabilities
-        if (!force && cached != null) {
-            return Result.success(cached)
-        }
-        val retained = session.scope.async {
-            try {
-                val account = api.account(session.serverUrl, session.token)
-                synchronized(coordinatorLock) {
-                    if (currentSession?.epoch == session.epoch) {
-                        _state.update { it.copy(capabilities = account) }
-                    }
-                }
-                Result.success(account)
-            } catch (c: CancellationException) {
-                throw c
-            } catch (t: Throwable) {
-                if (t is UnauthorizedApiException) {
-                    expireSessionIfEpochMatches(session.epoch, narrationMessage = null)
-                }
-                Result.failure(t)
-            }
-        }
-        return retained.await()
-    }
+    override suspend fun refreshAccount(force: Boolean): Result<ServerAccount> = serverNarration.refreshAccount(force)
 
-    override fun narrateOnServer(text: String, voice: String, title: String): String {
-        val requestId = idGenerator()
-        val toLaunch: Pair<Session, Job?>? = synchronized(coordinatorLock) {
-            val previousJob = activeNarrationJob
-            val current = currentSession
-            if (current == null) {
-                activeNarrationJob = null
-                _state.update { it.copy(serverNarration = ServerNarrationState.Failed(requestId, "Not connected")) }
-                null
-            } else {
-                activeNarrationJob = null
-                _state.update { it.copy(serverNarration = ServerNarrationState.Submitting(requestId, title)) }
-                current to previousJob
-            }
-        }
-        if (toLaunch != null) {
-            val (session, previousJob) = toLaunch
-            previousJob?.cancel(CancellationException("Replaced by newer server narration request"))
-            val launched = session.scope.launch {
-                runServerNarration(session, requestId, text, voice, title)
-            }
-            synchronized(coordinatorLock) {
-                if (currentSession?.epoch == session.epoch &&
-                    _state.value.serverNarration.requestIdOrNull == requestId &&
-                    launched.isActive
-                ) {
-                    activeNarrationJob = launched
-                }
-            }
-            launched.invokeOnCompletion {
-                synchronized(coordinatorLock) {
-                    if (activeNarrationJob === launched) {
-                        activeNarrationJob = null
-                    }
-                }
-            }
-        }
-        return requestId
-    }
+    override fun narrateOnServer(
+        text: String,
+        title: String,
+        selection: ServerNarrationSelection,
+    ): ServerNarrationAdmission = serverNarration.submit(text, title, selection)
 
-    override fun acknowledgeServerNarration(requestId: String) {
-        synchronized(coordinatorLock) {
-            val current = _state.value.serverNarration
-            if ((current is ServerNarrationState.Completed || current is ServerNarrationState.Failed) &&
-                current.requestIdOrNull == requestId
-            ) {
-                _state.update { it.copy(serverNarration = ServerNarrationState.Idle) }
-            }
-        }
-    }
+    override fun acknowledgeServerNarration(requestId: String): Boolean = serverNarration.acknowledge(requestId)
 
     override fun shutdown(): Deferred<Unit> {
         coordinatorJob.cancel()
@@ -437,7 +384,6 @@ internal class RealSyncCoordinator(
 
     private suspend fun runReconciliation(session: Session): Result<String> {
         checkSessionActive(session)
-        updateStateIfSessionActive(session) { it.copy(syncingLibrary = true) }
         try {
             val entries = api.library(session.serverUrl, session.token)
             val dao = db.orations()
@@ -510,29 +456,20 @@ internal class RealSyncCoordinator(
             )
             val summary =
                 "Synced: $newCount new from server, $renamedLocal renamed here, $renamedRemote renamed there"
-            updateStateIfSessionActive(session) { it.copy(syncingLibrary = false, accountSyncStatus = summary) }
+            updateStateIfSessionActive(session) { it.copy(accountSyncStatus = summary) }
             return Result.success(summary)
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
             if (t is UnauthorizedApiException) {
-                expireSessionIfEpochMatches(session.epoch, narrationMessage = null)
+                expireSessionIfEpochMatches(session.epoch)
             }
             val msg = "Sync failed: ${t.message}"
             if (t !is UnauthorizedApiException) {
-                updateStateIfSessionActive(session) { it.copy(syncingLibrary = false, accountSyncStatus = msg) }
+                updateStateIfSessionActive(session) { it.copy(accountSyncStatus = msg) }
                 runCatching { JobLog(db.joblog(), clock).log("error", "sync", detail = t.message ?: t.toString()) }
             }
             return Result.failure(t)
-        } finally {
-            synchronized(coordinatorLock) {
-                if (activeSync?.epoch == session.epoch) {
-                    activeSync = null
-                }
-                if (currentSession?.epoch == session.epoch) {
-                    _state.update { it.copy(syncingLibrary = false) }
-                }
-            }
         }
     }
 
@@ -552,7 +489,7 @@ internal class RealSyncCoordinator(
         } catch (c: CancellationException) {
             throw c
         } catch (u: UnauthorizedApiException) {
-            expireSessionIfEpochMatches(session.epoch, narrationMessage = null)
+            expireSessionIfEpochMatches(session.epoch)
         } catch (_: Throwable) {
             // Follow-up refresh after an already-completed push/upload is strictly best-effort.
         }
@@ -604,7 +541,7 @@ internal class RealSyncCoordinator(
             }
         } catch (t: Throwable) {
             if (t is UnauthorizedApiException) {
-                expireSessionIfEpochMatches(session.epoch, narrationMessage = null)
+                expireSessionIfEpochMatches(session.epoch)
             } else if (t !is CancellationException) {
                 runCatching { JobLog(db.joblog(), clock).log("error", failureTitle, identity.id, "download: $t") }
             }
@@ -657,7 +594,7 @@ internal class RealSyncCoordinator(
             throw c
         } catch (t: Throwable) {
             if (t is UnauthorizedApiException) {
-                expireSessionIfEpochMatches(session.epoch, narrationMessage = null)
+                expireSessionIfEpochMatches(session.epoch)
             } else {
                 runCatching { JobLog(db.joblog(), clock).log("error", oration.title, oration.id, "upload: $t") }
             }
@@ -691,116 +628,201 @@ internal class RealSyncCoordinator(
         }
     }
 
-    private suspend fun runServerNarration(
-        session: Session,
-        requestId: String,
-        text: String,
-        voice: String,
-        title: String,
-    ) {
-        fun updateNarration(
-            allowAfterExpire: Boolean = false,
-            transform: (ServerNarrationState) -> ServerNarrationState?,
-        ) {
+    private inner class ServerNarration {
+        private var active: NarrationRequest? = null
+
+        suspend fun refreshAccount(force: Boolean): Result<ServerAccount> {
+            initDone.await()
+            val (session, probe) = synchronized(coordinatorLock) {
+                val current = currentSession
+                    ?: return Result.failure(IllegalStateException("Not connected"))
+                if (!force) current.account?.let { return Result.success(it) }
+                current to ++current.latestAccountProbe
+            }
+            return session.scope.async {
+                try {
+                    val account = api.account(session.serverUrl, session.token)
+                    synchronized(coordinatorLock) {
+                        if (currentSession === session && probe == session.latestAccountProbe) {
+                            session.account = account
+                            val offer = account.takeIf { it.mayOpenai && it.openaiVoices.isNotEmpty() }
+                                ?.let {
+                                    ServerNarrationOffer.fromVoices(
+                                        session.connectionId, it.openaiVoices, _state.value.serverNarrationOffer,
+                                    )
+                                }
+                            _state.update { it.copy(serverNarrationOffer = offer) }
+                        }
+                    }
+                    Result.success(account)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    if (t is UnauthorizedApiException) expireSessionIfEpochMatches(session.epoch)
+                    Result.failure(t)
+                }
+            }.await()
+        }
+
+        fun submit(text: String, title: String, selection: ServerNarrationSelection): ServerNarrationAdmission {
+            val (request, previous) = synchronized(coordinatorLock) {
+                val session = currentSession
+                if (session == null || !session.job.isActive || !isEligibleLocked(selection)) {
+                    return ServerNarrationAdmission.Rejected(SERVER_SELECTION_UNAVAILABLE)
+                }
+                val reserved = NarrationRequest(session, idGenerator())
+                reserved.job = session.scope.launch(start = CoroutineStart.LAZY) {
+                    run(reserved, text, title, selection)
+                }
+                val superseded = active
+                active = reserved
+                _state.update { it.copy(serverNarration = ServerNarrationState.Progress(reserved.id, 0)) }
+                reserved.job.invokeOnCompletion {
+                    synchronized(coordinatorLock) {
+                        if (active === reserved) active = null
+                    }
+                }
+                reserved to superseded
+            }
+            previous?.job?.cancel(CancellationException("Replaced by newer server narration request"))
+            request.job.start()
+            return ServerNarrationAdmission.Accepted(request.id)
+        }
+
+        fun acknowledge(requestId: String): Boolean = synchronized(coordinatorLock) {
+            val current = _state.value.serverNarration
+            if (current.requestIdOrNull != requestId || current is ServerNarrationState.Progress) {
+                return@synchronized false
+            }
+            _state.update { it.copy(serverNarration = ServerNarrationState.Idle) }
+            true
+        }
+
+        fun invalidateLocked() {
+            active = null
+        }
+
+        fun expiryOutcomeLocked(): ServerNarrationState {
+            val current = _state.value.serverNarration
+            return if (current is ServerNarrationState.Progress && current.requestId == active?.id) {
+                ServerNarrationState.Failed(current.requestId, SESSION_EXPIRED_MESSAGE)
+            } else {
+                current
+            }
+        }
+
+        private fun isEligibleLocked(selection: ServerNarrationSelection): Boolean =
+            _state.value.serverNarrationOffer?.accepts(selection) == true
+
+        private fun ownsLocked(request: NarrationRequest): Boolean =
+            currentSession === request.session && active === request && request.job.isActive
+
+        private fun publish(request: NarrationRequest, outcome: ServerNarrationState): Boolean =
             synchronized(coordinatorLock) {
-                if (!allowAfterExpire && currentSession?.epoch != session.epoch) return
-                val cur = _state.value.serverNarration
-                val matches = (cur is ServerNarrationState.Submitting || cur is ServerNarrationState.Polling) &&
-                    cur.requestIdOrNull == requestId
-                if (matches) {
-                    val next = transform(cur) ?: return
-                    _state.update { it.copy(serverNarration = next) }
-                }
+                if (!ownsLocked(request)) return@synchronized false
+                _state.update { it.copy(serverNarration = outcome) }
+                true
             }
+
+        private suspend fun reconcileResult(request: NarrationRequest, name: String) {
+            val earlier = synchronized(coordinatorLock) {
+                if (!ownsLocked(request)) return
+                activeSync
+            }
+            earlier?.result?.await()
+            val fresh = synchronized(coordinatorLock) {
+                if (!ownsLocked(request)) return
+                reserveReconciliationLocked(request.session)
+            }
+            fresh.job.start()
+            val error = fresh.result.await().exceptionOrNull()
+            publish(request, ServerNarrationState.Completed(request.id, name, error?.let { it.message ?: it.toString() }))
         }
 
-        fun failLoudly(message: String, logError: Boolean = true) {
-            if (logError) {
-                runCatching { JobLog(db.joblog(), clock).log("error", title, detail = "server-narrate: $message") }
-            }
-            updateNarration(allowAfterExpire = true) { ServerNarrationState.Failed(requestId, message) }
-        }
+        private suspend fun run(
+            request: NarrationRequest,
+            text: String,
+            title: String,
+            selection: ServerNarrationSelection,
+        ) {
+            val session = request.session
+            val voice = selection.voice
 
-        try {
-            val jobId = api.narrate(session.serverUrl, session.token, text, voice, title)
-            runCatching { JobLog(db.joblog(), clock).log("server-narrate", title, detail = "voice=$voice job=$jobId") }
-            updateNarration { ServerNarrationState.Polling(requestId, jobId, title, pct = 0) }
-
-            var consecutiveFailures = 0
-            while (coroutineContext.isActive) {
-                delay(pollIntervalMs)
-                val job = try {
-                    api.jobStatus(session.serverUrl, session.token, jobId)
-                } catch (err: Throwable) {
-                    if (err is CancellationException) throw err
-                    if (err is UnauthorizedApiException) {
-                        expireSessionIfEpochMatches(session.epoch, narrationMessage = SESSION_EXPIRED_MESSAGE)
-                        failLoudly(SESSION_EXPIRED_MESSAGE, logError = false)
-                        return
-                    }
-                    if (err is ApiException && err.code == 404) {
-                        failLoudly("Server narration no longer exists (404)")
-                        return
-                    }
-                    consecutiveFailures++
-                    if (consecutiveFailures >= maxPollFailures) {
-                        failLoudly("Could not reach server (${err.message ?: "poll error"})")
-                        return
-                    }
-                    continue
+            fun fail(message: String) {
+                if (publish(request, ServerNarrationState.Failed(request.id, message))) {
+                    runCatching { JobLog(db.joblog(), clock).log("error", title, detail = "server-narrate: $message") }
                 }
+            }
 
-                consecutiveFailures = 0
-                when {
-                    job.status == "stopped" -> {
-                        failLoudly(job.error ?: "Server narration stopped")
-                        return
-                    }
-                    job.status == "error" || job.error != null -> {
-                        failLoudly(job.error ?: "Server narration failed")
-                        return
-                    }
-                    job.status == "done" -> {
-                        val name = job.name?.takeIf { it.isNotBlank() }
-                        if (name == null) {
-                            failLoudly("Server narration finished without a library entry")
+            try {
+                // Claim the POST against supersession before releasing the lock for network I/O.
+                val eligible = synchronized(coordinatorLock) {
+                    if (!ownsLocked(request)) return
+                    isEligibleLocked(selection)
+                }
+                if (!eligible) {
+                    fail(SERVER_SELECTION_UNAVAILABLE)
+                    return
+                }
+                val jobId = api.narrate(session.serverUrl, session.token, text, voice, title)
+                runCatching { JobLog(db.joblog(), clock).log("server-narrate", title, detail = "voice=$voice job=$jobId") }
+
+                var consecutiveFailures = 0
+                while (coroutineContext.isActive) {
+                    delay(pollIntervalMs)
+                    val job = try {
+                        api.jobStatus(session.serverUrl, session.token, jobId)
+                    } catch (err: Throwable) {
+                        when {
+                            err is CancellationException || err is UnauthorizedApiException -> throw err
+                            err is ApiException && err.code == 404 -> {
+                                fail("Server narration no longer exists (404)")
+                                return
+                            }
+                        }
+                        consecutiveFailures++
+                        if (consecutiveFailures >= maxPollFailures) {
+                            fail("Could not reach server (${err.message ?: "poll error"})")
                             return
                         }
-                        val syncRes = syncNow()
-                        updateNarration {
-                            ServerNarrationState.Completed(
-                                requestId = requestId,
-                                name = name,
-                                syncError = syncRes.exceptionOrNull()?.let { it.message ?: it.toString() },
-                            )
-                        }
-                        return
+                        continue
                     }
-                    job.status == "queued" || job.status == "running" -> {
-                        updateNarration { cur ->
-                            (cur as? ServerNarrationState.Polling)?.copy(pct = job.pct.coerceIn(0, 100))
+
+                    consecutiveFailures = 0
+                    when {
+                        job.status == "stopped" -> {
+                            fail(job.error ?: "Server narration stopped")
+                            return
                         }
-                    }
-                    else -> {
-                        failLoudly("Unexpected server narration status: ${job.status}")
-                        return
+                        job.status == "error" || job.error != null -> {
+                            fail(job.error ?: "Server narration failed")
+                            return
+                        }
+                        job.status == "done" -> {
+                            val name = job.name?.takeIf { it.isNotBlank() }
+                            if (name == null) {
+                                fail("Server narration finished without a library entry")
+                            } else {
+                                reconcileResult(request, name)
+                            }
+                            return
+                        }
+                        job.status == "queued" || job.status == "running" -> {
+                            publish(request, ServerNarrationState.Progress(request.id, job.pct.coerceIn(0, 100)))
+                        }
+                        else -> {
+                            fail("Unexpected server narration status: ${job.status}")
+                            return
+                        }
                     }
                 }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (u: UnauthorizedApiException) {
+                expireSessionIfEpochMatches(session.epoch)
+            } catch (t: Throwable) {
+                fail(t.message ?: "could not submit")
             }
-        } catch (c: CancellationException) {
-            updateNarration(allowAfterExpire = true) {
-                if (_state.value.authStatus == SESSION_EXPIRED_MESSAGE) {
-                    ServerNarrationState.Failed(requestId, SESSION_EXPIRED_MESSAGE)
-                } else {
-                    null
-                }
-            }
-            throw c
-        } catch (u: UnauthorizedApiException) {
-            expireSessionIfEpochMatches(session.epoch, narrationMessage = SESSION_EXPIRED_MESSAGE)
-            failLoudly(SESSION_EXPIRED_MESSAGE, logError = false)
-        } catch (t: Throwable) {
-            failLoudly(t.message ?: "could not submit")
         }
     }
 
@@ -823,24 +845,27 @@ internal class RealSyncCoordinator(
             val epoch = ++nextEpoch
             val sJob = SupervisorJob(coordinatorJob)
             val sScope = CoroutineScope(sJob + ioDispatcher)
-            currentSession = Session(epoch, serverUrl, email, token, sJob, sScope)
+            val connectionId = SyncConnectionId(UUID.randomUUID().toString())
+            currentSession = Session(epoch, connectionId, serverUrl, email, token, sJob, sScope)
             activeSync = null
-            activeNarrationJob = null
+            serverNarration.invalidateLocked()
             activeDownloads.clear()
             activeUploads.clear()
-            _state.value = SyncState(initialized = true, accountEmail = email, serverUrl = serverUrl)
+            _state.value = SyncState(
+                initialized = true, accountEmail = email, serverUrl = serverUrl, connectionId = connectionId,
+            )
             old
         }
 
     private fun clearSessionLocked(
         authBusy: Boolean,
         authStatus: String?,
-        narrationState: ServerNarrationState?,
+        narrationState: ServerNarrationState,
     ): Session? = synchronized(coordinatorLock) {
         val old = currentSession
         currentSession = null
         activeSync = null
-        activeNarrationJob = null
+        serverNarration.invalidateLocked()
         activeDownloads.clear()
         activeUploads.clear()
         _state.update { cur ->
@@ -848,29 +873,22 @@ internal class RealSyncCoordinator(
                 initialized = cur.initialized,
                 authBusy = authBusy,
                 authStatus = authStatus,
-                serverNarration = narrationState ?: cur.serverNarration,
+                serverNarration = narrationState,
             )
         }
         old
     }
 
-    private suspend fun expireSessionIfEpochMatches(failedEpoch: Long, narrationMessage: String?) {
+    private suspend fun expireSessionIfEpochMatches(failedEpoch: Long) {
         withContext(NonCancellable) {
             val expired: Session? = credentialMutex.withLock {
                 val matched = synchronized(coordinatorLock) {
                     val cur = currentSession
                     if (cur == null || cur.epoch != failedEpoch) return@synchronized null
-                    val nextNarration = when (val n = _state.value.serverNarration) {
-                        is ServerNarrationState.Submitting ->
-                            ServerNarrationState.Failed(n.requestId, narrationMessage ?: SESSION_EXPIRED_MESSAGE)
-                        is ServerNarrationState.Polling ->
-                            ServerNarrationState.Failed(n.requestId, narrationMessage ?: SESSION_EXPIRED_MESSAGE)
-                        else -> null
-                    }
                     clearSessionLocked(
                         authBusy = false,
                         authStatus = SESSION_EXPIRED_MESSAGE,
-                        narrationState = nextNarration,
+                        narrationState = serverNarration.expiryOutcomeLocked(),
                     )
                 }
                 if (matched != null) {
@@ -923,6 +941,7 @@ internal class RealSyncCoordinator(
         private const val CLIENT_LABEL = "sotto-android"
         private const val STAGING_DIR_NAME = "sync-staging"
         private const val SESSION_EXPIRED_MESSAGE = "Session expired - reconnect your account."
+        private const val SERVER_SELECTION_UNAVAILABLE = "This server voice is no longer available. Choose how to narrate again."
 
         private fun normalizeServerUrl(raw: String): String {
             val trimmed = raw.trim().ifBlank { EncryptedCredentialStore.DEFAULT_SERVER }

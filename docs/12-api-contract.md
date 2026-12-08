@@ -31,8 +31,9 @@ Body: `{"email": "...", "password": "..."}`
 → `200 {"email": "...", "may_openai": true, "kokoro_voices": [...],
 "openai_voices": ["onyx", ...], "default_voice": "af_heart"}`
 Connection test and capability probe. `openai_voices` is non-empty only for
-accounts in the server's `LECTOR_OPENAI_ALLOWED` set; the app shows the
-"Narrate on the server (OpenAI)" option only when `may_openai` is true.
+accounts in the server's `LECTOR_OPENAI_ALLOWED` set. Confirm offers those
+voices when the current connection reports `may_openai` and advertises at
+least one voice.
 
 ## Server-side narration
 
@@ -50,7 +51,7 @@ Body: `{"text": "...", "voice": "onyx", "title": "...", "notify": false}`
 → `200 {"status": "queued|running|done|stopped|error", "done": n, "total": n,
 "pct": 0-100, "words": n, "error": null, "name": "slug.mp3"|null}`
 - Owner-scoped (404 for others). `name` is set only once the result is in the
-  Library; the app polls until `name` appears, then `GET /library` to pull it.
+  Library. A `done` response with a name triggers a fresh Library pull.
 
 ## Library
 
@@ -90,6 +91,20 @@ PUT with `If-None-Match: *`, 413 too large, 429 rate-limited.
 - **Pull**: single-flight library reconciliation pulls server entries; unknown
   remote entries insert as SERVER_ONLY (metadata only) without duplicating rows
   under concurrent syncs.
+- **Server narration**: Confirm defaults to on-device narration. A saved opt-in
+  binds a voice to its offer on the current connection. Confirm refreshes
+  capabilities when it enters the screen or changes connections. Only the
+  latest probe on that connection can publish capabilities. Withdrawn offers
+  expire even if the voice is later advertised again. The coordinator validates
+  the selection before admitting the request and again before its POST can
+  begin. A newer accepted request supersedes its predecessor.
+  Progress and terminal results are keyed to the accepted request ID, including
+  when Confirm is recreated. A matching-epoch `401` fails that connection's
+  active request regardless of which sync operation received it. After a named
+  `done`, the request waits for any earlier reconciliation and then joins or
+  starts one admitted after the terminal poll on the submitting connection.
+  The fresh pull publishes the saved Oration through the Library flow. A
+  non-auth pull failure completes narration with a sync warning.
 - **Download**: the user taps a server-only Oration. The client admits by local
   ID and creation time and uses the current Room filename and byte estimate.
   A stale identity is rejected before staging or requesting the file, even when

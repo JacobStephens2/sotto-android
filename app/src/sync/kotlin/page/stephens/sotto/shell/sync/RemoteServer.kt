@@ -23,6 +23,8 @@ internal open class ApiException(
 
 internal class UnauthorizedApiException(detail: String) : ApiException(401, detail)
 
+internal data class ServerJob(val status: String, val pct: Int, val name: String?, val error: String?)
+
 internal interface RemoteServer {
     suspend fun requestToken(serverUrl: String, email: String, password: String, label: String): String
     suspend fun account(serverUrl: String, token: String): ServerAccount
