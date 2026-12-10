@@ -38,6 +38,9 @@ server when - and only when - you connect an account."
 - The CI manifest guard (ADR-004) runs against the `local` flavor; the `sync`
   flavor gets its own guard: INTERNET allowed, any *other* added permission
   fails the build, and the dependency graph is allowlisted (one HTTP client).
+  Each uses-permission name is compared exactly, so a longer name that only
+  contains an allowed token fails. The same guard runs on the local and sync
+  debug APKs and on both release APKs, and a failure does not publish.
 - The API Contract document (12-api-contract.md) is in scope and the sotto
   server grows a small token-auth API (server-side work, tracked in tasks.md).
 - Engine code stays flavor-agnostic; sync is a peripheral feature of the

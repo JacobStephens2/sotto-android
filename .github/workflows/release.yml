@@ -28,6 +28,12 @@ jobs:
           SOTTO_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SOTTO_KEY_PASS: ${{ secrets.KEY_PASS }}
         run: ./gradlew --no-daemon testLocalDebugUnitTest assembleLocalRelease assembleSyncRelease
+      - name: Manifest guard regression
+        run: tools/check-manifest-permissions-test.sh
+      - name: Manifest guards (both release APKs)
+        run: |
+          tools/check-manifest-permissions.sh local app/build/outputs/apk/local/release/*.apk
+          tools/check-manifest-permissions.sh sync app/build/outputs/apk/sync/release/*.apk
       - name: Verify the claim and collect artifacts
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
@@ -38,7 +44,6 @@ jobs:
           { echo '## Verification'; echo; echo 'The local artifact holds no network permission - check it yourself:'; echo
             echo '```'; echo "$ aapt dump permissions $LOCAL"; "$AAPT" dump permissions "$LOCAL"; echo '```'; echo
             echo '## Checksums'; echo '```'; sha256sum *.apk; echo '```'; } > notes.md
-          grep -E "android.permission.(INTERNET|ACCESS_NETWORK_STATE)" <("$AAPT" dump permissions "$LOCAL") && { echo "ABORT: local claims violated"; exit 1; } || true
       - name: Create GitHub release
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*.apk \

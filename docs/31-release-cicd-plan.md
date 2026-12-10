@@ -13,15 +13,28 @@ develop branch ceremony for a solo project.
 1. ktlint + Android lint
 2. JVM unit tests (pipeline vectors, state machine, estimator)
 3. Instrumented tests on emulator (x86_64 debug variant, stub model)
-4. **Manifest guard:** build, then fail if `aapt dump permissions` on the merged
-   output contains INTERNET or ACCESS_NETWORK_STATE (ADR-004's enforcement)
+4. **Manifest guard:** `tools/check-manifest-permissions.sh` reads
+   `aapt dump permissions` and compares each uses-permission name to the exact
+   allowlist (constitution boundary 3, ADR-007). `local` may use only
+   `android.permission.FOREGROUND_SERVICE`,
+   `android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK`,
+   `android.permission.POST_NOTIFICATIONS`,
+   `android.permission.WAKE_LOCK`, and
+   `page.stephens.sotto.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
+   `sync` may use that set plus `android.permission.INTERNET`, and it must
+   use `INTERNET`. A longer name that only contains an allowed token fails
+   the job. CI runs the guard on the local and sync debug APKs.
+   `tools/check-manifest-permissions-test.sh` is the regression check.
 5. Assemble debug APK as a workflow artifact
 
 `release.yml` on tag `v*`:
 1. Everything in ci.yml
-2. Assemble signed arm64 release APK (model assets included)
-3. Generate checksums; attach APK + SHA-256 to a GitHub release
-4. Release notes template includes: version, the re-measured RTF/battery
+2. Assemble signed arm64 release APKs for both flavors (model assets included)
+3. Run the same manifest guard on both release APKs. A name outside the
+   allowlist fails the job before `gh release create`, so the release is not
+   published.
+4. Generate checksums; attach APK + SHA-256 to a GitHub release
+5. Release notes template includes: version, the re-measured RTF/battery
    numbers (30-testing-plan.md), and the `aapt dump permissions` output -
    publishing the no-network proof with every release
 

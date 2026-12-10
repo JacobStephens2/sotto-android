@@ -28,8 +28,8 @@ flagship claim) and `sync` (opt-in sotto-server account sync). Full context:
 - `./gradlew ktlintCheck lintLocalDebug testLocalDebugUnitTest` - fast loop
 - `./gradlew connectedLocalDebugAndroidTest` - emulator (x86_64, stub model)
 - `./gradlew assembleLocalRelease assembleSyncRelease` - artifacts
-- Manifest guard runs in CI; locally:
-  `aapt dump permissions app/build/outputs/apk/local/release/*.apk`
+- Manifest guard: `tools/check-manifest-permissions.sh` on local and sync,
+  debug and release. Regression: `tools/check-manifest-permissions-test.sh`.
 - Real-model performance work happens on arm64 hardware only - never conclude
   performance from the emulator.
 

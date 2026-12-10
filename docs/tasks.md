@@ -15,7 +15,18 @@ time (issue #40). The narration media session gets a random per-session id so
 its session URI cannot be forged from the Media3 default id (issue #42).
 Server narration stays with the connection and voice chosen in Confirm through
 submission, polling, and Library reconciliation (issue #44).
-Updated 2026-12-08.
+The manifest guard compares each uses-permission name to the exact
+constitution boundary 3 and ADR-007 allowlist, on both flavors' debug and
+release APKs, and does not publish a release that fails it (issue #46).
+Updated 2026-12-09.
+
+## Exact manifest permission allowlist (issue #46)
+
+- [x] Compare each uses-permission name to the exact names constitution
+      boundary 3 and ADR-007 allow, in one guard shared by CI and release
+- [x] Run that guard on the local and sync debug APKs and on both release
+      APKs, and do not publish a release whose name is outside the set
+- [x] Keep `tools/check-manifest-permissions-test.sh` as the regression check
 
 ## Server narration request ownership (issue #44)
 

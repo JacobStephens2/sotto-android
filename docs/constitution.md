@@ -16,7 +16,9 @@ these. They are checked, not aspirational: each names its enforcement.
 3. **Bounded scope.** `local` flavor: no INTERNET/ACCESS_NETWORK_STATE in the
    merged manifest. `sync` flavor: INTERNET only, one HTTP client, connects
    only to the user-configured sotto server. *Enforced by:* CI manifest guards
-   (31-release-cicd-plan.md) - a failing build, not a review comment.
+   (31-release-cicd-plan.md) comparing each uses-permission name to the exact
+   names this boundary and ADR-007 allow - a failing build, not a review
+   comment. Release publication runs the same check on both release APKs.
 4. **Not delegated.** The app produces audio and stops. It never posts,
    publishes, emails, or shares on its own; export and upload are explicit user
    actions each time. No background sync without a user-visible setting that

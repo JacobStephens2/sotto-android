@@ -1,5 +1,18 @@
 # _state.md - sotto-android session handoff
 
+2026-12-09: Issue #46 makes the manifest guard compare each uses-permission
+name to the exact allowlist constitution boundary 3 and ADR-007 already
+describe. `local` may use only `FOREGROUND_SERVICE`,
+`FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, and
+`page.stephens.sotto.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. `sync` may
+add only `INTERNET`, and it must use it. A longer name that merely contains
+one of those tokens fails. `tools/check-manifest-permissions.sh` is what
+`.github/workflows/ci.yml` runs on both debug APKs and what
+`.github/workflows/release.yml` runs on both release APKs before
+`gh release create`. `tools/check-manifest-permissions-test.sh` is the
+regression. No schema, model, network, or text-pipeline change. No
+performance number is claimed.
+
 2026-12-08: Issue #44 puts Server narration admission, progress, and Library
 handoff behind one retained owner inside `RealSyncCoordinator`. Confirm's
 saved choice binds an advertised voice to the connection that offered it.
