@@ -149,6 +149,15 @@ expect_fail local "$tmp/optional.txt" "android.permission.CAMERA"
 } >"$tmp/trailer.txt"
 expect_fail local "$tmp/trailer.txt" "unrecognized line"
 
+# dump permissions does not emit requiredFeature. Accepting it would be a
+# second parser the guard does not need.
+{
+  cat "$tmp/local-exact.txt"
+  printf "uses-permission: name='%s' requiredFeature='android.hardware.camera'\n" \
+    android.permission.WAKE_LOCK
+} >"$tmp/required-feature.txt"
+expect_fail local "$tmp/required-feature.txt" "unrecognized line"
+
 printf "uses-permission: name=''\n" >"$tmp/empty-name.txt"
 expect_fail local "$tmp/empty-name.txt" "empty name"
 

@@ -33,15 +33,13 @@ is_allowed() {
   [ "$flavor" = "sync" ] && [ "$name" = "$sync_internet" ]
 }
 
-# aapt dump permissions may append maxSdkVersion, requiredFeature, and
-# requiredNotFeature after the quoted name. Anything else is rejected.
+# aapt dump permissions appends maxSdkVersion after the quoted name.
+# Anything else is rejected.
 trailer_ok() {
   local rest=$1 key value
   while [ -n "$rest" ]; do
     case "$rest" in
       " maxSdkVersion=$q"*) key=" maxSdkVersion" ;;
-      " requiredFeature=$q"*) key=" requiredFeature" ;;
-      " requiredNotFeature=$q"*) key=" requiredNotFeature" ;;
       *) return 1 ;;
     esac
     rest=${rest#*"$key=$q"}
