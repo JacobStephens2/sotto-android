@@ -212,8 +212,11 @@ crash garbage. Existing Room resume/migration instrumentation remains required.
 - Both flavors' JVM tests and Android lint pass. Run screenshot verification
   with recording disabled so tests compare against the committed images.
   Preserve About/flavor provenance and non-exported command-routing coverage.
-- Existing manifest guards pass for both flavors: local has neither INTERNET
-  nor ACCESS_NETWORK_STATE; sync adds INTERNET only (ADR-004/ADR-007).
+- Manifest guards pass for both flavors on debug and on release. Each
+  uses-permission name must be one of the exact names in
+  31-release-cicd-plan.md: local has neither INTERNET nor
+  ACCESS_NETWORK_STATE; sync adds INTERNET only (ADR-004/ADR-007).
+  `tools/check-manifest-permissions-test.sh` keeps the regression.
 - Test-vector file hash matches the server repo's published hash (drift alarm).
 - No new lint errors. The separate ktlint setup/documentation issue is #7;
   ownership validation does not depend on a nonexistent ktlint task.
