@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.Process
 import android.provider.Settings
+import android.service.media.MediaBrowserService
 import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -401,7 +402,7 @@ class NarrationCommandsTest {
         val session = service.onGetSession(legacyInfo)
         assertNotNull(session)
 
-        assertNotNull(service.onBind(Intent("android.media.browse.MediaBrowserService")))
+        assertNotNull(service.onBind(Intent(MediaBrowserService.SERVICE_INTERFACE)))
         idle()
         assertTrue(
             "Notification controller must remain connected",
@@ -685,7 +686,7 @@ class NarrationCommandsTest {
         // Keep playback ready while the real Media3 notification controller connects.
         val player = NotificationPlayer()
         session.setPlayer(player)
-        assertNotNull(service.onBind(Intent("android.media.browse.MediaBrowserService")))
+        assertNotNull(service.onBind(Intent(MediaBrowserService.SERVICE_INTERFACE)))
         idle()
 
         val notification = shadowOf(service).lastForegroundNotification
@@ -785,7 +786,7 @@ class NarrationCommandsTest {
         val service = startNarration()
         val session = service.onGetSession(controllerInfo(context.packageName, Process.myUid(), isTrusted = false))
         assertNotNull(session)
-        assertNotNull(service.onBind(Intent("android.media.browse.MediaBrowserService")))
+        assertNotNull(service.onBind(Intent(MediaBrowserService.SERVICE_INTERFACE)))
         idle()
         assertTrue(session!!.connectedControllers.any { session.isMediaNotificationController(it) })
         val player = session.player
@@ -804,19 +805,23 @@ class NarrationCommandsTest {
 
     @OptIn(UnstableApi::class)
     private class NotificationPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
-        private var playback = State.Builder()
-            .setAvailableCommands(Player.Commands.Builder().addAll(
-                Player.COMMAND_PLAY_PAUSE,
-                Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
-                Player.COMMAND_GET_TIMELINE,
-                Player.COMMAND_GET_METADATA,
-            ).build())
-            .setPlaylist(listOf(MediaItemData.Builder("notification-media-button")
-                .setMediaItem(MediaItem.Builder().setMediaId("notification-media-button").build())
-                .build()))
-            .setPlaybackState(Player.STATE_READY)
-            .setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .build()
+        private var playback =
+            State.Builder().apply {
+                val commands = Player.Commands.Builder()
+                    .addAll(
+                        Player.COMMAND_PLAY_PAUSE,
+                        Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                        Player.COMMAND_GET_TIMELINE,
+                        Player.COMMAND_GET_METADATA,
+                    )
+                    .build()
+                val mediaItem = MediaItem.Builder().setMediaId("notification-media-button").build()
+                val item = MediaItemData.Builder(mediaItem.mediaId).setMediaItem(mediaItem).build()
+                setAvailableCommands(commands)
+                setPlaylist(listOf(item))
+                setPlaybackState(Player.STATE_READY)
+                setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            }.build()
 
         override fun getState(): State = playback
 
