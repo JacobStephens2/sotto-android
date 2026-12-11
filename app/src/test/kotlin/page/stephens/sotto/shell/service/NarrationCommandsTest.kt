@@ -23,12 +23,17 @@ import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.view.KeyEvent
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommands
 import androidx.test.core.app.ApplicationProvider
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -672,13 +677,19 @@ class NarrationCommandsTest {
         assertTrue(playing.player.playWhenReady)
     }
 
+    @OptIn(UnstableApi::class)
     @Test
     fun `the playback notification action pauses playback when another app could not`() {
-        val playing = startPlaying("notification-media-button")
-        // The notification is posted after playWhenReady, and a busy suite can
-        // leave that task queued when the play wait returns.
-        val notification = awaitForegroundNotification(playing.service)
-        assertNotNull(notification)
+        val service = startNarration()
+        val session = service.onGetSession(controllerInfo(context.packageName, Process.myUid(), isTrusted = false))!!
+        // Keep playback ready while the real Media3 notification controller connects.
+        val player = NotificationPlayer()
+        session.setPlayer(player)
+        assertNotNull(service.onBind(Intent("android.media.browse.MediaBrowserService")))
+        idle()
+
+        val notification = shadowOf(service).lastForegroundNotification
+        assertNotNull("Media3 did not post a foreground playback notification", notification)
         val pause = notification!!.actions?.firstNotNullOfOrNull { action ->
             val pending = action.actionIntent ?: return@firstNotNullOfOrNull null
             val intent = shadowOf(pending).savedIntent ?: return@firstNotNullOfOrNull null
@@ -689,17 +700,18 @@ class NarrationCommandsTest {
                         event?.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             }
         }
-        assertNotNull(pause)
+        assertNotNull("The playback notification did not contain a pause action", pause)
+        assertTrue(player.playWhenReady)
         ShadowBinder.setCallingUid(Process.myUid() + 404)
         try {
-            playing.service.onStartCommand(pause, 0, 2)
+            service.onStartCommand(pause, 0, 2)
         } finally {
             ShadowBinder.reset()
         }
-        await { !playing.player.playWhenReady }
+        idle()
 
-        assertFalse(playing.player.playWhenReady)
-        assertEquals(sessionUri(playing.session), pause!!.data)
+        assertFalse(player.playWhenReady)
+        assertEquals(sessionUri(session), pause!!.data)
     }
 
     @Test
@@ -790,13 +802,30 @@ class NarrationCommandsTest {
         return method.invoke(session) as Uri
     }
 
-    private fun awaitForegroundNotification(service: NarrationService): android.app.Notification? {
-        val start = System.nanoTime()
-        while (System.nanoTime() - start < 3_000_000_000L) {
-            shadowOf(service).lastForegroundNotification?.let { return it }
-            shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
+    @OptIn(UnstableApi::class)
+    private class NotificationPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
+        private var playback = State.Builder()
+            .setAvailableCommands(Player.Commands.Builder().addAll(
+                Player.COMMAND_PLAY_PAUSE,
+                Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                Player.COMMAND_GET_TIMELINE,
+                Player.COMMAND_GET_METADATA,
+            ).build())
+            .setPlaylist(listOf(MediaItemData.Builder("notification-media-button")
+                .setMediaItem(MediaItem.Builder().setMediaId("notification-media-button").build())
+                .build()))
+            .setPlaybackState(Player.STATE_READY)
+            .setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .build()
+
+        override fun getState(): State = playback
+
+        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+            playback = playback.buildUpon()
+                .setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                .build()
+            return Futures.immediateVoidFuture()
         }
-        return shadowOf(service).lastForegroundNotification
     }
 
     private fun deliverMediaButton(
