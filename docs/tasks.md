@@ -29,6 +29,8 @@ Updated 2026-12-15.
       publication through the visible controls
 - [x] Record the interface in the glossary, code index, architecture,
       testing plan, and session handoff
+- [x] Pass both flavor unit suites and Android lint with screenshot recording
+      disabled
 
 ## Exact manifest permission allowlist (issue #46)
 

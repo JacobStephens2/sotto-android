@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import page.stephens.sotto.engine.store.CreationResult
+import page.stephens.sotto.engine.store.OrationPublication
 import page.stephens.sotto.engine.text.Titles
 import page.stephens.sotto.shell.sync.ServerNarrationAdmission
 import page.stephens.sotto.shell.sync.ServerNarrationOffer
@@ -30,7 +31,8 @@ internal class OrationDraft private constructor(
     private val text: String,
     private val scope: CoroutineScope,
     private val sync: SyncCoordinator?,
-    private val publish: (String, String, String) -> CreationResult,
+    initialSync: SyncState?,
+    private val publication: () -> OrationPublication,
     private val dispatchNarration: (String) -> Unit,
     private val isCurrentScreen: () -> Boolean,
     private val onExit: (String?) -> Unit,
@@ -62,8 +64,11 @@ internal class OrationDraft private constructor(
     private val derivedTitle = Titles.derive(text)
     private val words = text.trim().split(Regex("\\s+")).size
     private var checkpoint by mutableStateOf(checkpoint ?: Checkpoint(derivedTitle))
-    private var offer by mutableStateOf<ServerNarrationOffer?>(null)
-    private var serverState by mutableStateOf<ServerNarrationState?>(null)
+    private var offer by mutableStateOf<ServerNarrationOffer?>(initialSync?.serverNarrationOffer)
+    private var serverState by mutableStateOf(initialSync?.serverNarration?.takeIf {
+        val requestId = this.checkpoint.requestId
+        requestId != null && it.requestIdOrNull == requestId
+    })
     private var saving by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
     private var probedConnection: SyncConnectionId? = null
@@ -74,10 +79,13 @@ internal class OrationDraft private constructor(
     private val busy: Boolean
         get() = saving || serverState is ServerNarrationState.Progress || serverState is ServerNarrationState.Completed
 
+    private val selectedServer: ServerNarrationSelection?
+        get() = checkpoint.serverSelection?.takeIf { offer?.accepts(it) == true }
+
     val state: State
         get() {
             val renderedOffer = offer
-            val selection = checkpoint.serverSelection?.takeIf { renderedOffer?.accepts(it) == true }
+            val selection = selectedServer
             val first = renderedOffer?.voices?.firstOrNull()?.let(renderedOffer::selectionFor)
             val voices = if (selection == null) {
                 localVoices.map { (id, label) -> Voice(id, label, id == checkpoint.localVoice) { chooseLocalVoice(id) } }
@@ -118,7 +126,9 @@ internal class OrationDraft private constructor(
     private fun canEdit() = isCurrent() && !busy
 
     private fun chooseLocalVoice(id: String) {
-        if (canEdit() && checkpoint.serverSelection == null) {
+        if (!canEdit()) return
+        reconcileOffer(sync?.state?.value)
+        if (selectedServer == null) {
             checkpoint = checkpoint.copy(localVoice = id)
         }
     }
@@ -126,7 +136,7 @@ internal class OrationDraft private constructor(
     private fun chooseServerVoice(selection: ServerNarrationSelection) {
         if (!canEdit()) return
         reconcileOffer(sync?.state?.value)
-        if (checkpoint.serverSelection != null && offer?.accepts(selection) == true) {
+        if (selectedServer != null && offer?.accepts(selection) == true) {
             checkpoint = checkpoint.copy(serverSelection = selection)
         }
     }
@@ -145,10 +155,13 @@ internal class OrationDraft private constructor(
         reconcileOffer(sync?.state?.value)
         val title = checkpoint.title.ifBlank { derivedTitle }
         if (selection == null) {
-            if (checkpoint.serverSelection == null) saveLocally(title, checkpoint.localVoice)
+            if (selectedServer == null) {
+                checkpoint = checkpoint.copy(serverSelection = null)
+                saveLocally(title, checkpoint.localVoice)
+            }
             return
         }
-        if (sync == null || selection != checkpoint.serverSelection || offer?.accepts(selection) != true) {
+        if (sync == null || selection != selectedServer) {
             error = "This server voice is no longer available."
             return
         }
@@ -170,7 +183,9 @@ internal class OrationDraft private constructor(
         error = null
         saveJob = scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { publish(text, title, voice) }
+                val result = withContext(Dispatchers.IO) {
+                    publication().create(text = text, title = title, voice = voice)
+                }
                 if (!isCurrent()) return@launch
                 when (result) {
                     is CreationResult.Created -> {
@@ -189,12 +204,10 @@ internal class OrationDraft private constructor(
         }
     }
 
-    private fun updateSync(delivered: SyncState?) {
+    private fun updateSync(snapshot: SyncState?) {
         if (!isCurrent()) return
-        // A collected snapshot may have been superseded before its Compose effect ran.
-        val latest = sync?.state?.value ?: delivered
-        reconcileOffer(latest)
-        val connection = latest?.connectionId
+        reconcileOffer(snapshot)
+        val connection = snapshot?.connectionId
         if (connection != probedConnection) {
             probedConnection = connection
             probeJob?.cancel()
@@ -202,7 +215,9 @@ internal class OrationDraft private constructor(
         }
 
         val requestId = checkpoint.requestId ?: return
-        val matching = latest?.serverNarration?.takeIf { it.requestIdOrNull == requestId }
+        val matching = snapshot?.serverNarration?.takeIf { it.requestIdOrNull == requestId }
+        // Admission can precede delivery of the request's first collected update.
+        if (matching == null && sync?.state?.value?.serverNarration?.requestIdOrNull == requestId) return
         serverState = matching ?: (serverState as? ServerNarrationState.Failed)
         if (matching is ServerNarrationState.Completed && sync?.acknowledgeServerNarration(requestId) == true) {
             exit(matching.syncError)
@@ -234,14 +249,14 @@ internal class OrationDraft private constructor(
             text: String,
             sync: SyncCoordinator?,
             syncState: SyncState?,
-            publish: (String, String, String) -> CreationResult,
+            publication: () -> OrationPublication,
             dispatchNarration: (String) -> Unit,
             isCurrentScreen: () -> Boolean,
             onExit: (String?) -> Unit,
         ): OrationDraft {
             val scope = rememberCoroutineScope()
             fun create(checkpoint: Checkpoint?) = OrationDraft(
-                text, scope, sync, publish, dispatchNarration, isCurrentScreen, onExit, checkpoint,
+                text, scope, sync, syncState, publication, dispatchNarration, isCurrentScreen, onExit, checkpoint,
             )
             val draft = rememberSaveable(text, saver = mapSaver(
                 save = {

@@ -244,9 +244,7 @@ class SottoActivity : ComponentActivity() {
             text,
             sync,
             syncState,
-            publish = { source, title, voice ->
-                NarrationCoordinatorProvider.publication(app).create(source, title, voice)
-            },
+            publication = { NarrationCoordinatorProvider.publication(app) },
             dispatchNarration = { svc(InAppNarrationService.ACTION_NARRATE, it) },
             isCurrentScreen = isCurrentScreen,
             onExit = { syncWarning ->

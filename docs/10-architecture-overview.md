@@ -248,19 +248,20 @@ share sheet / file open / paste
   offers the advertised server voices from the current connection's capability
   probe (ADR-011). The draft receives updates from the Activity's lifecycle
   collection and refreshes the probe on entry, recreation, and connection
-  changes. Each rendered server submit action binds to the connection and selected
-  voice's offer. Reconnecting, losing eligibility, or losing the selected
-  voice clears that choice and restores the saved local voice. A voice that
-  reappears requires a fresh choice. The retained owner validates the choice at
-  admission and again before dispatch. Each accepted request supersedes the
-  previously retained request. The draft records an accepted request and
+  changes. Each rendered server submit action binds to the connection and
+  selected voice's offer. Reconnecting, losing eligibility, or losing the
+  selected voice clears that choice and restores the saved local voice. A voice
+  that reappears requires a fresh choice. A reader can explicitly submit locally
+  while a saved server choice waits for sync initialization. The retained owner
+  validates the choice at admission and again before dispatch. Each accepted
+  request supersedes the previously retained request. The draft records it and
   blocks repeat submission before recomposition. It follows only that
   request's progress and outcome, keeps failure visible for retry, and
   acknowledges a matching completion before returning to Library with any sync
   warning. A named result waits for any earlier Library reconciliation and
-  joins or starts a fresh pull
-  on the submitting connection before completion. Once admitted, the pull
-  belongs to that connection. Matching-epoch expiry fails the active request.
+  joins or starts a fresh pull on the submitting connection before completion.
+  Once admitted, the pull belongs to that connection. Matching-epoch expiry
+  fails the active request.
 - **Download admission** - the Library submits only the Oration's ID and
   creation time and uses both for progress and repeat-tap suppression. The sync
   coordinator reserves a session child before waiting for Oration publication,

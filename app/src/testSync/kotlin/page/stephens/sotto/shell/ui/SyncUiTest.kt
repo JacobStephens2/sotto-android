@@ -374,6 +374,31 @@ class SyncUiTest {
     }
 
     @Test
+    fun `restored local action works while sync initializes`() {
+        val account = ServerAccount("reader@example.com", true, listOf("onyx"), "onyx")
+        fake.setConnected(account.email, account)
+        ActivityScenario.launch<SottoActivity>(sharedDraft()).use { scenario ->
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Narrate on the server (OpenAI)").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Narrate on the server (OpenAI)").performClick()
+            compose.onNodeWithText("Narrate on server").assertExists()
+
+            fake.beginInitialization()
+            scenario.recreate()
+
+            compose.onAllNodesWithText("choose")[0].performScrollTo().performClick()
+            compose.onNodeWithText("Narrate").performScrollTo().assertIsEnabled().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("+  Write").fetchSemanticsNodes().isNotEmpty()
+            }
+            val row = runBlocking(Dispatchers.IO) { SottoDatabase.open(app).orations().all().single() }
+            assertEquals("af_bella", row.voiceId)
+            assertEquals(0, fake.narrationAdmissions)
+        }
+    }
+
+    @Test
     fun `confirm clears a cached opt-in after eligibility is revoked`() {
         val eligible = ServerAccount("reader@example.com", true, listOf("onyx"), "onyx")
         val advertised = AtomicReference(eligible)
@@ -519,19 +544,35 @@ class SyncUiTest {
             compose.onNodeWithText("New oration").assertIsDisplayed()
             assertTrue(fake.acknowledgedRequestIds.isEmpty())
 
-            fake.setNarrationState(ServerNarrationState.Failed("req-1", "Server busy"))
+            fake.setNarrationState(ServerNarrationState.Completed("req-1", "brand-new.aac", "Pull failed"))
+            compose.onNodeWithText("+  Write").assertIsDisplayed()
+            assertEquals(listOf("req-1"), fake.acknowledgedRequestIds)
+            assertEquals(1, ShadowToast.shownToastCount())
+            assertEquals("Server narration finished, but sync failed: Pull failed", ShadowToast.getTextOfLatestToast())
+        }
+    }
+
+    @Test
+    fun `a matching server failure stays on Confirm for a retry`() {
+        val account = ServerAccount("reader@example.com", true, listOf("onyx"), "onyx")
+        fake.setConnected(account.email, account)
+        ActivityScenario.launch<SottoActivity>(sharedDraft()).use {
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Narrate on the server (OpenAI)").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Narrate on the server (OpenAI)").performClick()
+            compose.onNodeWithText("Narrate on server").performScrollTo().performClick()
+            fake.setNarrationState(ServerNarrationState.Failed("req-default", "Server busy"))
             compose.onNodeWithText("Server narration failed: Server busy").assertExists()
             compose.onNodeWithText("Narrate on server").assertIsEnabled()
             assertTrue(fake.acknowledgedRequestIds.isEmpty())
 
-            fake.narrateIdToReturn = "req-2"
+            fake.narrateIdToReturn = "retry"
             compose.onNodeWithText("Narrate on server").performScrollTo().performClick()
             assertEquals(2, fake.narrationAdmissions)
-            fake.setNarrationState(ServerNarrationState.Completed("req-2", "brand-new.aac", "Pull failed"))
+            fake.setNarrationState(ServerNarrationState.Completed("retry", "brand-new.aac"))
             compose.onNodeWithText("+  Write").assertIsDisplayed()
-            assertEquals(listOf("req-2"), fake.acknowledgedRequestIds)
-            assertEquals(1, ShadowToast.shownToastCount())
-            assertEquals("Server narration finished, but sync failed: Pull failed", ShadowToast.getTextOfLatestToast())
+            assertEquals(listOf("retry"), fake.acknowledgedRequestIds)
         }
     }
 
@@ -601,6 +642,10 @@ class SyncUiTest {
                     serverNarration = ServerNarrationState.Idle,
                 )
             }
+        }
+
+        fun beginInitialization() {
+            _state.value = SyncState()
         }
 
         fun setCapabilities(capabilities: ServerAccount) {

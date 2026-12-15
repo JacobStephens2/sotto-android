@@ -113,6 +113,10 @@
     voice, stale submission rejection, and request-matched progress and
     completion across recreation. Invoke the same rendered server submit action
     twice in one main-thread turn and assert one admission before recomposition.
+    Restore a server choice while sync initializes and verify an explicit local
+    voice change and submission produce one local Oration and zero server
+    admissions. Verify matching failure and retry separately from successful
+    completion of a request accepted before recreation.
 
 **2. Instrumented tests (Room + engine, emulator x86_64 debug variant)**
 - Resume correctness: kill the process mid-narration at randomized chunk

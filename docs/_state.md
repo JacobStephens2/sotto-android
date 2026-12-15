@@ -13,6 +13,15 @@ toasts, and previews.
 The repeated-action regression admitted two requests on the original Confirm
 and one with the Oration draft. The focused run also passed Confirm creation
 and Document intake, including Back while local publication waits to commit.
+Review reproduced an enabled local action that stalled while a restored server
+choice waited for sync initialization. The fix honors the explicit local
+destination and keeps the regression in `SyncUiTest`. The suite also verifies
+successful completion of a restored request separately from failure and retry.
+
+Final verification passed 191 `local` and 247 `sync` JVM tests with screenshot
+verification enabled and recording disabled. Both Android lint tasks passed
+with zero errors. Both debug APKs built and passed the manifest guards, and
+the manifest guard regression passed.
 
 2026-12-09: Issue #46 makes the manifest guard compare each uses-permission
 name to the exact allowlist constitution boundary 3 and ADR-007 already
