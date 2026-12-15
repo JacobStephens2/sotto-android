@@ -56,7 +56,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -81,44 +80,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import page.stephens.sotto.engine.store.JobLog
-import page.stephens.sotto.engine.store.CreationResult
 import page.stephens.sotto.engine.store.JobLogEntity
 import page.stephens.sotto.engine.store.OrationEntity
 import page.stephens.sotto.engine.store.OrationIdentity
 import page.stephens.sotto.engine.store.SottoDatabase
 import page.stephens.sotto.engine.text.Intake
-import page.stephens.sotto.engine.text.Titles
 import page.stephens.sotto.shell.playback.OrationPlayer
 import page.stephens.sotto.shell.playback.OrationPlayerState
 import page.stephens.sotto.shell.playback.PlaybackTimeline
 import page.stephens.sotto.shell.service.InAppNarrationService
 import page.stephens.sotto.shell.service.NarrationCoordinatorProvider
-import page.stephens.sotto.shell.sync.ServerNarrationAdmission
-import page.stephens.sotto.shell.sync.ServerNarrationSelection
-import page.stephens.sotto.shell.sync.ServerNarrationState
-import page.stephens.sotto.shell.sync.SyncConnectionId
 import page.stephens.sotto.shell.sync.SyncCoordinatorProvider
 import page.stephens.sotto.shell.sync.SyncState
 import page.stephens.sotto.shell.sync.isEligibleForUpload
 import java.io.File
-
-private val VOICES = listOf(
-    "af_heart" to "Heart · US female",
-    "af_bella" to "Bella · US female",
-    "af_nicole" to "Nicole · US female",
-    "am_adam" to "Adam · US male",
-    "am_michael" to "Michael · US male",
-    "bf_emma" to "Emma · UK female",
-    "bm_george" to "George · UK male",
-)
-
-// Display labels for the server-side OpenAI voices (offered only to allowed
-// accounts; the names come from /api/v1/me, these just prettify them).
-private val OPENAI_VOICE_LABELS = mapOf(
-    "onyx" to "Onyx · deep", "alloy" to "Alloy · neutral", "nova" to "Nova · warm",
-    "shimmer" to "Shimmer · bright", "sage" to "Sage · calm", "fable" to "Fable · expressive",
-    "echo" to "Echo · crisp",
-)
 
 private sealed class Screen {
     data object Library : Screen()
@@ -152,13 +127,6 @@ private val ScreenSaver = listSaver<Screen, String>(
             "account" -> Screen.Account
             else -> Screen.Library
         }
-    },
-)
-
-private val ServerNarrationSelectionSaver = listSaver<ServerNarrationSelection?, String>(
-    save = { selection -> selection?.let { listOf(it.connectionId.value, it.voice, it.offerId) }.orEmpty() },
-    restore = { (connectionId, voice, offerId) ->
-        ServerNarrationSelection(SyncConnectionId(connectionId), voice, offerId)
     },
 )
 
@@ -214,8 +182,12 @@ class SottoActivity : ComponentActivity() {
                             }
                         },
                         onBack = { screen = Screen.Library })
-                    is Screen.Confirm -> ConfirmScreen(s.text, syncState = syncState,
-                        onDone = { screen = Screen.Library })
+                    is Screen.Confirm -> ConfirmScreen(
+                        s.text,
+                        syncState = syncState,
+                        isCurrentScreen = { screen === s && !isDestroyed },
+                        onDone = { screen = Screen.Library },
+                    )
                     is Screen.Play -> PlayerScreen(s.id, onBack = { screen = Screen.Library })
                     is Screen.About -> AboutScreen(onBack = { screen = Screen.Library })
                     is Screen.Account -> AccountScreen(syncState = syncState, onBack = { screen = Screen.Library })
@@ -261,10 +233,30 @@ class SottoActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun ConfirmScreen(text: String, syncState: SyncState?, onDone: () -> Unit) {
-        var title by rememberSaveable(text) { mutableStateOf(Titles.derive(text)) }
-        var localVoice by rememberSaveable(text) { mutableStateOf("af_heart") }
-        val words = remember(text) { text.trim().split(Regex("\\s+")).size }
+    private fun ConfirmScreen(
+        text: String,
+        syncState: SyncState?,
+        isCurrentScreen: () -> Boolean,
+        onDone: () -> Unit,
+    ) {
+        val app = applicationContext
+        val draft = OrationDraft.remember(
+            text,
+            sync,
+            syncState,
+            publication = { NarrationCoordinatorProvider.publication(app) },
+            dispatchNarration = { svc(InAppNarrationService.ACTION_NARRATE, it) },
+            isCurrentScreen = isCurrentScreen,
+            onExit = { syncWarning ->
+                syncWarning?.let {
+                    Toast.makeText(this, "Server narration finished, but sync failed: $it", Toast.LENGTH_LONG).show()
+                }
+                onDone()
+            },
+        )
+        val state = draft.state
+        val busy = state.busy
+        val onServer = state.onServer
         // Calibrated rate: median of this device's completed orations, else the
         // SPIKE-002 constant (the server's calibrated_rates logic, local).
         val rate by produceState(0.30) {
@@ -273,60 +265,19 @@ class SottoActivity : ComponentActivity() {
                 if (r.isEmpty()) 0.30 else r[r.size / 2]
             }
         }
-        val estMin = (words * rate / 60).coerceAtLeast(1.0)
-        val connectionId = syncState?.connectionId
-        LaunchedEffect(sync, connectionId) {
-            if (connectionId != null) {
-                sync?.refreshAccount(force = true)
-            }
-        }
-        val offer = syncState?.serverNarrationOffer
-        var serverSelection by rememberSaveable(text, stateSaver = ServerNarrationSelectionSaver) {
-            mutableStateOf<ServerNarrationSelection?>(null)
-        }
-        val selectedServer = serverSelection?.takeIf { offer?.accepts(it) == true }
-        SideEffect {
-            if (syncState?.initialized == true && selectedServer == null && serverSelection != null) {
-                serverSelection = null
-            }
-        }
-        val onServer = selectedServer != null
-        var activeServerRequestId by rememberSaveable(text) { mutableStateOf<String?>(null) }
-        val activeServerState = syncState?.serverNarration?.takeIf { state ->
-            activeServerRequestId != null && state.requestIdOrNull == activeServerRequestId
-        }
-        LaunchedEffect(activeServerState) {
-            if (activeServerState is ServerNarrationState.Completed &&
-                sync?.acknowledgeServerNarration(activeServerState.requestId) == true
-            ) {
-                activeServerState.syncError?.let {
-                    Toast.makeText(
-                        this@SottoActivity,
-                        "Server narration finished, but sync failed: $it",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-                onDone()
-            }
-        }
-        val serverPct = (activeServerState as? ServerNarrationState.Progress)?.pct
-        val serverErr: String? = (activeServerState as? ServerNarrationState.Failed)?.message
-        var saving by remember { mutableStateOf(false) }
-        var saveError by remember { mutableStateOf<String?>(null) }
-        val scope = rememberCoroutineScope()
-        val busy = saving || serverPct != null
+        val estMin = (state.words * rate / 60).coerceAtLeast(1.0)
 
         Scaffold(topBar = { TopAppBar(title = { Text("New oration") }) }) { pad ->
             Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState())) {
-                OutlinedTextField(value = title, onValueChange = { title = it.take(120) },
+                OutlinedTextField(value = state.title, onValueChange = draft::editTitle,
                     label = { Text("Name") }, singleLine = true, enabled = !busy,
                     modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
-                Text("$words words · " +
+                Text("${state.words} words · " +
                         if (onServer) "narrated on the server" else "about ${"%.0f".format(estMin)} min to narrate",
                     style = MaterialTheme.typography.bodyMedium)
 
-                if (offer != null) {
+                state.setServerNarration?.let { setServerNarration ->
                     Spacer(Modifier.height(8.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -337,14 +288,7 @@ class SottoActivity : ComponentActivity() {
                                 value = onServer,
                                 enabled = !busy,
                                 role = Role.Switch,
-                                onValueChange = {
-                                    serverSelection = if (it) {
-                                        offer.selectionFor(offer.voices.first())
-                                    } else {
-                                        null
-                                    }
-                                    saveError = null
-                                },
+                                onValueChange = setServerNarration,
                             ),
                     ) {
                         Switch(checked = onServer, enabled = !busy, onCheckedChange = null)
@@ -358,91 +302,42 @@ class SottoActivity : ComponentActivity() {
 
                 Spacer(Modifier.height(12.dp))
                 RubricHeader("Voice")
-                val choices = if (selectedServer != null && offer != null) {
-                    offer.voices.map { it to (OPENAI_VOICE_LABELS[it] ?: it.replaceFirstChar(Char::uppercase)) }
-                } else {
-                    VOICES
-                }
-                val voice = selectedServer?.voice ?: localVoice
-                choices.forEach { (id, label) ->
+                state.voices.forEach { voice ->
                     ListItem(
-                        headlineContent = { Text(label) },
+                        headlineContent = { Text(voice.label) },
                         leadingContent = {
-                            FilterChip(selected = voice == id, enabled = !busy, onClick = {
-                                if (selectedServer != null) {
-                                    serverSelection = offer?.selectionFor(id)
-                                } else {
-                                    localVoice = id
-                                }
-                            },
-                                label = { Text(if (voice == id) "chosen" else "choose") })
+                            FilterChip(selected = voice.selected, enabled = !busy, onClick = voice.choose,
+                                label = { Text(if (voice.selected) "chosen" else "choose") })
                         },
                         trailingContent = (@Composable {
-                            TextButton(onClick = { playPreview(id) }) { Text("Hear") }
+                            TextButton(onClick = { playPreview(voice.id) }) { Text("Hear") }
                         }).takeIf { !onServer },
                     )
                 }
 
                 Spacer(Modifier.height(12.dp))
-                if (saving) Text("Saving oration...", style = MaterialTheme.typography.bodyMedium)
-                saveError?.let {
+                if (state.saving) Text("Saving oration...", style = MaterialTheme.typography.bodyMedium)
+                state.error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                 }
-                if (serverPct != null) {
+                state.serverProgress?.let { serverPct ->
                     Text("Narrating on server · ${serverPct}%", style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator(progress = { serverPct / 100f },
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                     Spacer(Modifier.height(12.dp))
                 }
-                serverErr?.let {
+                state.serverFailure?.let {
                     Text("Server narration failed: $it", color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                 }
 
-                Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-                    if (saving || serverPct != null) return@Button
-                    val finalTitle = title.ifBlank { Titles.derive(text) }
-                    if (selectedServer == null) {
-                        saving = true
-                        saveError = null
-                        scope.launch {
-                            try {
-                                when (val result = withContext(Dispatchers.IO) {
-                                    NarrationCoordinatorProvider.publication(applicationContext).create(text, finalTitle, localVoice)
-                                }) {
-                                    is CreationResult.Created -> {
-                                        svc(InAppNarrationService.ACTION_NARRATE, result.id)
-                                        onDone()
-                                    }
-                                    CreationResult.Empty -> saveError = "Nothing to narrate - add some text and try again."
-                                    is CreationResult.TooLarge -> saveError = "Too long to narrate - the limit is 400 KB. Shorten the text and try again."
-                                    is CreationResult.StorageFailure -> saveError = "Could not save the oration. Check available storage and try again."
-                                }
-                            } finally {
-                                saving = false
-                            }
-                        }
-                        return@Button
-                    }
-                    val s = sync ?: return@Button
-                    when (val admission = s.narrateOnServer(text, finalTitle, selectedServer)) {
-                        is ServerNarrationAdmission.Accepted -> {
-                            activeServerRequestId = admission.requestId
-                            saveError = null
-                        }
-                        is ServerNarrationAdmission.Rejected -> {
-                            serverSelection = null
-                            saveError = admission.reason
-                        }
-                    }
-                }) { Text(if (onServer) "Narrate on server" else "Narrate") }
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = state.submit) {
+                    Text(if (onServer) "Narrate on server" else "Narrate")
+                }
                 TextButton(
-                    onClick = {
-                        activeServerRequestId?.let { sync?.acknowledgeServerNarration(it) }
-                        onDone()
-                    },
+                    onClick = draft::cancel,
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Cancel") }

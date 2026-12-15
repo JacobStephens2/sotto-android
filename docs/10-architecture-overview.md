@@ -206,19 +206,25 @@ share sheet / file open / paste
   restored Confirm and other screens skip intake. Deferred openers retain the
   application ContentResolver and URI. Composition/lifecycle cancellation and
   screen identity fence abandoned requests. Write uses the same intake operation,
-  disables pending Continue, and keeps rejected text. Confirm disables
-  repeated local submission while awaiting creation off-main. A typed failure
-  stays on Confirm with its text, name, and voice available for retry. Only a
-  successful creation sends the ID-only non-exported narrate command and returns
-  to Library. If the UI disappears before delivery, the committed QUEUED row
-  remains available for ordinary pickup by an attached owner. `PlayerScreen`
-  creates and disposes one `OrationPlayer` per Oration ID, collects discrete
+  disables pending Continue, and keeps rejected text. `PlayerScreen` creates
+  and disposes one `OrationPlayer` per Oration ID, collects discrete
   `OrationPlayerState` (`Loading`, `Missing`, `Ready`) without Activity-owned
   `MediaController` polling loops, and isolates `PlaybackTimeline` updates in
   a leaf `PlayerTimeline` composable where `Slider` holds local drag state
   until release (`onValueChangeFinished`). `DropCapText` keys updates on
   `(text, capArgb, bodyArgb, bodySizeSp, lines)` so repeated recompositions are
   idempotent while body color/size changes apply cleanly.
+- **Oration draft** - one main-thread state holder per Confirm screen exposes
+  render-ready state and actions for title, voice, server opt-in, submission,
+  and Cancel. Compose renders the controls and delivers previews, navigation,
+  and toasts. The saved checkpoint keeps the title, local voice, exact server
+  choice, and accepted request ID. The navigation state keeps the normalized
+  text. Restoration resumes presentation of matching server progress or an
+  outcome. Local submission disables repeat actions immediately and invokes
+  Oration publication off-main. Typed failure preserves the draft for retry.
+  A successful publication delivers the ID-only in-app narration command and
+  returns to Library while Confirm is current. Back and disposal fence
+  delivery. Any committed QUEUED row remains available for ordinary pickup.
 
 ### Sync (`shell/sync/` interface, `src/sync/` implementation)
 
@@ -238,19 +244,24 @@ share sheet / file open / paste
   `filesDir/sync-staging/` outside `orations/` (swept at startup so
   `OrationPublication.sweepOrphans()` never disturbs live transfers), active
   `deletingIds` cancellation.
-- **Server narration** - Confirm defaults to on-device narration and offers the
-  advertised server voices from the current connection's capability probe
-  (ADR-011). Confirm refreshes the probe on entry and on connection changes.
-  The draft binds its explicit choice to the connection and the selected
-  voice's offer. Reconnecting, losing eligibility, or losing the selected
-  voice clears that choice and restores the saved local voice. A voice that
-  reappears requires a fresh choice. The retained owner
-  validates the choice at admission and again before dispatch. An accepted
-  request supersedes its predecessor, and Confirm follows only its accepted
-  request's progress and outcome across Activity recreation. A named result
-  waits for any earlier Library reconciliation and joins or starts a fresh pull
-  on the submitting connection before completion. Once admitted, the pull
-  belongs to that connection. Matching-epoch expiry fails the active request.
+- **Server narration** - the Oration draft defaults to on-device narration and
+  offers the advertised server voices from the current connection's capability
+  probe (ADR-011). The draft receives updates from the Activity's lifecycle
+  collection and refreshes the probe on entry, recreation, and connection
+  changes. Each rendered server submit action binds to the connection and
+  selected voice's offer. Reconnecting, losing eligibility, or losing the
+  selected voice clears that choice and restores the saved local voice. A voice
+  that reappears requires a fresh choice. A reader can explicitly submit locally
+  while a saved server choice waits for sync initialization. The retained owner
+  validates the choice at admission and again before dispatch. Each accepted
+  request supersedes the previously retained request. The draft records it and
+  blocks repeat submission before recomposition. It follows only that
+  request's progress and outcome, keeps failure visible for retry, and
+  acknowledges a matching completion before returning to Library with any sync
+  warning. A named result waits for any earlier Library reconciliation and
+  joins or starts a fresh pull on the submitting connection before completion.
+  Once admitted, the pull belongs to that connection. Matching-epoch expiry
+  fails the active request.
 - **Download admission** - the Library submits only the Oration's ID and
   creation time and uses both for progress and repeat-tap suppression. The sync
   coordinator reserves a session child before waiting for Oration publication,
