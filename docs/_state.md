@@ -1,5 +1,19 @@
 # _state.md - sotto-android session handoff
 
+2026-12-15: Issue #50 places the Oration draft behind Confirm. The draft exposes
+screen state and reader actions, saves the title, local voice, exact server
+choice, and accepted request ID, and follows the Activity's lifecycle-collected
+sync state. It binds each rendered server action to its offer and records
+admission before recomposition. Local submission awaits Oration publication
+off-main and dispatches the existing ID-only command while the screen is
+current. Back during a blocked commit leaves the saved QUEUED row, source,
+and created log available for ordinary pickup. Compose delivers navigation,
+toasts, and previews.
+
+The repeated-action regression admitted two requests on the original Confirm
+and one with the Oration draft. The focused run also passed Confirm creation
+and Document intake, including Back while local publication waits to commit.
+
 2026-12-09: Issue #46 makes the manifest guard compare each uses-permission
 name to the exact allowlist constitution boundary 3 and ADR-007 already
 describe. `local` may use only `FOREGROUND_SERVICE`,

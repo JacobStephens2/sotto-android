@@ -58,10 +58,12 @@
   downloaded row, and exactly one downloaded log. Cancellation and cleanup after
   commit cannot undo publication. Keep transport/session and attached deletion
   integration tests rather than duplicating moved storage implementation tests.
-- Confirm caller tests hold a real Room transaction to verify submission stays
-  disabled until commit, and force a filesystem failure then retry to verify
-  retained name/voice/text, no premature command, and ID-only command delivery
-  after success. A committed QUEUED row survives an absent UI command.
+- `ConfirmCreationTest` drives the Oration draft through Confirm with real Room
+  and files. Hold a Room transaction to verify submission stays disabled until
+  commit. Go Back during a blocked commit and verify the queued row, source, and
+  created log survive without command delivery or navigation from the old draft.
+  Force a filesystem failure and retry to verify retained name, voice, and text,
+  and ID-only command delivery after success.
 - Hold one chunk with a latch or controlled adapter, then request Stop, another
   oration, a busy retry, duplicate same-ID narration, deletion, and
   detach/replacement. Assert no overlapping model or generate lifetime, no
@@ -109,7 +111,8 @@
     on-device default, explicit advertised voice selection, capability refresh
     on reconnect and recreation, lost eligibility, preservation of the local
     voice, stale submission rejection, and request-matched progress and
-    completion across recreation.
+    completion across recreation. Invoke the same rendered server submit action
+    twice in one main-thread turn and assert one admission before recomposition.
 
 **2. Instrumented tests (Room + engine, emulator x86_64 debug variant)**
 - Resume correctness: kill the process mid-narration at randomized chunk

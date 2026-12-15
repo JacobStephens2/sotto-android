@@ -18,7 +18,17 @@ submission, polling, and Library reconciliation (issue #44).
 The manifest guard compares each uses-permission name to the exact
 constitution boundary 3 and ADR-007 allowlist, on both flavors' debug and
 release APKs, and does not publish a release that fails it (issue #46).
-Updated 2026-12-09.
+Confirm delegates draft state and submission to the Oration draft (issue #50).
+Updated 2026-12-15.
+
+## Oration draft (issue #50)
+
+- [x] Give Confirm one screen-scoped interface for draft state, submission,
+      restoration, and Library handoff
+- [x] Cover repeat server submission and disposal during blocked local
+      publication through the visible controls
+- [x] Record the interface in the glossary, code index, architecture,
+      testing plan, and session handoff
 
 ## Exact manifest permission allowlist (issue #46)
 

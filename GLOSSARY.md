@@ -16,6 +16,10 @@ listening position. Its audio can be queued, partial, complete, or available
 only from a connected server.
 _Avoid_: Track, job
 
+**Oration draft**:
+The screen-scoped title, voice choices, and submission state for one Document
+intake result.
+
 **Server narration**:
 Per-Oration narration explicitly requested on an eligible connected account,
 from submission through polling and reconciliation of that account's Library.

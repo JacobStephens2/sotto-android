@@ -41,6 +41,7 @@ start with `app/`.
 | Concern | Start here |
 |---|---|
 | Complete shared, opened, and typed Document intake | `engine/text/Intake.kt`, `shell/ui/SottoActivity.kt` |
+| Confirm state, reader actions, and submission handoff | `shell/ui/OrationDraft.kt`, `shell/ui/SottoActivity.kt` |
 | Ordinary admission, Stop, deletion, attachment, and retained ownership | `engine/narrate/NarrationCoordinator.kt` |
 | Shared ordinary/gate source, lifecycle, chunk metadata, sink closure, and outcomes | `engine/narrate/OrationNarration.kt` |
 | Durable chunk execution and resume | `engine/narrate/NarrationEngine.kt` |
@@ -98,6 +99,9 @@ Issue #40 uses that same identity for Library downloads. Start with `SyncUiTest`
 for replacement taps and progress across recreation, `SyncCoordinatorTest` for
 joining and distinct reservations across replacement, and
 `DownloadedPublicationTest` for authoritative Room preparation and finalization.
+Issue #50 puts the Oration draft behind Confirm. Start with `ConfirmCreationTest`
+for local publication, retry, and Back during a pending commit, and `SyncUiTest`
+for consent, repeated rendered actions, and request restoration and handoff.
 
 ## Deliberately skipped
 

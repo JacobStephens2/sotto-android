@@ -77,6 +77,48 @@ class ConfirmCreationTest {
     }
 
     @Test
+    fun `back during publication keeps the queued oration without dispatch or navigation`() {
+        val activity = compose.activity
+        val db = SottoDatabase.open(activity)
+        val root = File(activity.filesDir, "orations")
+        compose.onNodeWithText("+  Write").performClick()
+        compose.onNodeWithText("Paste or type what Sotto should read").performTextReplacement("A queued document.")
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Narrate").performScrollTo()
+
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread {
+            db.runInTransaction {
+                entered.countDown()
+                check(release.await(30, TimeUnit.SECONDS))
+            }
+        }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            compose.onNodeWithText("Narrate").performClick()
+            compose.onNodeWithText("Narrate").assertIsNotEnabled()
+            compose.waitUntil(10_000) {
+                root.listFiles().orEmpty().any { File(it, "source.md").isFile }
+            }
+            compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText("+  Write").performClick()
+        } finally {
+            release.countDown()
+            holder.join(15_000)
+        }
+
+        compose.waitUntil(10_000) { runBlocking(Dispatchers.IO) { db.orations().all().isNotEmpty() } }
+        val row = runBlocking(Dispatchers.IO) { db.orations().all().single() }
+        assertEquals("QUEUED", row.status)
+        assertEquals("A queued document.", File(root, "${row.id}/source.md").readText())
+        assertEquals(1, runBlocking(Dispatchers.IO) { db.joblog().count(row.id, "created") })
+        compose.onNodeWithText("Paste or type what Sotto should read").assertExists()
+        assertNull(shadowOf(activity).nextStartedService)
+    }
+
+    @Test
     fun `save failure keeps the name voice and text for a successful retry`() {
         val activity = compose.activity
         val db = SottoDatabase.open(activity)
