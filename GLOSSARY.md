@@ -24,6 +24,10 @@ intake result.
 Per-Oration narration explicitly requested on an eligible connected account,
 from submission through polling and reconciliation of that account's Library.
 
+**Library reconciliation**:
+A connected session's pull of saved server entries and reconciliation of
+titles and server modification times with the local Library.
+
 **Oration publication**:
 Process-scoped ownership of making an Oration's saved source, downloaded audio,
 and matching Room facts available, including pre-commit rollback, row-first

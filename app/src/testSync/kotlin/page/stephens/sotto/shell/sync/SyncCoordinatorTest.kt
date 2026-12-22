@@ -14,6 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -263,6 +264,156 @@ class SyncCoordinatorTest {
     }
 
     @Test
+    fun `a listing released after reconnect cannot write rows or logs`() = runBlocking {
+        val coord = buildCoordinator()
+        assertTrue(coord.connect("https://old.test", "old@example.com", "pw").isSuccess)
+        val original = OrationEntity(
+            "essay", "Saved Title", "COMPLETE", "af_heart", 12, null,
+            createdAt = 100_000L, updatedAt = 100_000L, serverName = "essay.aac", serverMtime = 100L,
+        )
+        db.orations().insert(original)
+        val staleListing = listOf(
+            RemoteEntry("essay.aac", "Old Account Title", 12, 10, "af_heart", 400, 10, 120L, false),
+            RemoteEntry("stale.aac", "Old Account Oration", 12, 10, "af_heart", 400, 10, 120L, false),
+        )
+        val current = RemoteEntry("current.aac", "New Account Oration", 12, 10, "af_heart", 400, 10, 130L, false)
+        val requested = CopyOnWriteArrayList<String>()
+        val oldEntered = CompletableDeferred<Unit>()
+        val releaseOldListing = CompletableDeferred<Unit>()
+        val currentEntered = CompletableDeferred<Unit>()
+        val releaseCurrentListing = CompletableDeferred<Unit>()
+        server.onLibrary = { token ->
+            requested.add(token)
+            if (token == "tok-old@example.com") {
+                withContext(NonCancellable) {
+                    oldEntered.complete(Unit)
+                    releaseOldListing.await()
+                }
+                staleListing
+            } else {
+                currentEntered.complete(Unit)
+                releaseCurrentListing.await()
+                listOf(current)
+            }
+        }
+
+        withTimeout(10_000) {
+            val oldPull = async { coord.syncNow() }
+            try {
+                oldEntered.await()
+                val reconnect = async { coord.connect("https://new.test", "new@example.com", "pw") }
+                coord.state.first { it.accountEmail == "new@example.com" }
+                val currentPull = async { coord.syncNow() }
+                currentEntered.await()
+                releaseOldListing.complete(Unit)
+                assertTrue(oldPull.await().isFailure)
+                assertTrue(reconnect.await().isSuccess)
+                assertTrue(coord.state.value.syncingLibrary)
+                assertNull(coord.state.value.accountSyncStatus)
+
+                releaseCurrentListing.complete(Unit)
+                val summary = "Synced: 1 new from server, 0 renamed here, 0 renamed there"
+                assertEquals(summary, currentPull.await().getOrThrow())
+                assertEquals(summary, coord.state.value.accountSyncStatus)
+                assertFalse(coord.state.value.syncingLibrary)
+                assertEquals(listOf("tok-old@example.com", "tok-new@example.com"), requested)
+                assertEquals(listOf(current.name, original.serverName), db.orations().all().map { it.serverName })
+                assertEquals(original, db.orations().byId(original.id))
+                assertTrue(server.renames.isEmpty())
+                assertFalse(db.joblog().recent().any { it.event == "renamed" })
+                assertEquals(
+                    listOf("1 new, 0/0 renames"),
+                    db.joblog().recent().filter { it.event == "sync-pull" }.map { it.detail },
+                )
+            } finally {
+                releaseOldListing.complete(Unit)
+                releaseCurrentListing.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun `a pull already writing its listing commits before reconnect`() = runBlocking {
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { ioDispatcher ->
+            val pauseRenameLog = AtomicBoolean(false)
+            val writingRenameLog = CompletableDeferred<Unit>()
+            val releaseRenameLog = CountDownLatch(1)
+            val replacementTokenRequested = CompletableDeferred<Unit>()
+            val releaseReplacementToken = CompletableDeferred<Unit>()
+            val coord = buildCoordinator(
+                clock = {
+                    if (pauseRenameLog.compareAndSet(true, false)) {
+                        writingRenameLog.complete(Unit)
+                        check(releaseRenameLog.await(10, TimeUnit.SECONDS))
+                    }
+                    nowMs
+                },
+                ioDispatcher = ioDispatcher,
+            )
+            try {
+                assertTrue(coord.connect("https://old.test", "old@example.com", "pw").isSuccess)
+                server.onTokenRequested = { email ->
+                    if (email == "new@example.com") {
+                        replacementTokenRequested.complete(Unit)
+                        releaseReplacementToken.await()
+                    }
+                }
+                val original = OrationEntity(
+                    "essay", "Saved Title", "COMPLETE", "af_heart", 12, null,
+                    createdAt = 100_000L, updatedAt = 100_000L, serverName = "essay.aac", serverMtime = 100L,
+                    playheadMs = 8_000L, audioBytes = 500L,
+                )
+                db.orations().insert(original)
+                val inserted = RemoteEntry("new.aac", "New Oration", 12, 10, "af_heart", 400, 10, 110L, false)
+                val renamed = RemoteEntry("essay.aac", "Server Title", 12, 10, "af_heart", 400, 10, 120L, false)
+                val requested = CopyOnWriteArrayList<String>()
+                server.onLibrary = {
+                    requested.add(it)
+                    pauseRenameLog.set(true)
+                    listOf(inserted, renamed)
+                }
+
+                withTimeout(10_000) {
+                    val pull = async { coord.syncNow() }
+                    writingRenameLog.await()
+                    val reconnect = async { coord.connect("https://new.test", "new@example.com", "pw") }
+                    replacementTokenRequested.await()
+                    releaseReplacementToken.complete(Unit)
+                    // The token response resumes on this lane before the observation runs.
+                    withContext(ioDispatcher) {
+                        assertEquals("old@example.com", coord.state.value.accountEmail)
+                        assertEquals("old@example.com", store.load()?.email)
+                        assertTrue(coord.state.value.syncingLibrary)
+                    }
+                    releaseRenameLog.countDown()
+
+                    assertTrue(reconnect.await().isSuccess)
+                    pull.await()
+                    assertEquals(
+                        original.copy(title = renamed.title, updatedAt = 120_000L, serverMtime = 120L),
+                        db.orations().byId(original.id),
+                    )
+                    assertEquals(inserted.title, db.orations().byServerName(inserted.name)?.title)
+                    val renameLog = db.joblog().recent().single { it.event == "renamed" }
+                    assertEquals(original.id, renameLog.orationId)
+                    assertEquals(renamed.title, renameLog.title)
+                    assertEquals("server", renameLog.detail)
+                    assertEquals(listOf("tok-old@example.com"), requested)
+                    assertTrue(server.renames.isEmpty())
+                    assertEquals("new@example.com", coord.state.value.accountEmail)
+                    assertNull(coord.state.value.accountSyncStatus)
+                    assertFalse(coord.state.value.syncingLibrary)
+                }
+            } finally {
+                releaseRenameLog.countDown()
+                releaseReplacementToken.complete(Unit)
+                coord.shutdown().await()
+                coordinators.remove(coord)
+            }
+        }
+    }
+
+    @Test
     fun `remote rename pulls e_mtime_ms and logs renamed cleanly after setPlayhead updates`() = runBlocking {
         val coord = buildCoordinator()
         coord.awaitInitialized()
@@ -360,6 +511,169 @@ class SyncCoordinatorTest {
         val synced = db.orations().byId("o-up")!!
         assertEquals("fresh-essay.aac", synced.serverName)
         assertEquals(1, db.joblog().count("o-up", "uploaded"))
+    }
+
+    @Test
+    fun `a delayed rename receipt leaves the replacement Oration untouched`() = runBlocking {
+        val coord = buildCoordinator()
+        assertTrue(coord.connect("https://example.test", "user@example.com", "pw").isSuccess)
+        val row = OrationEntity(
+            "original", "Phone Title", "COMPLETE", "af_heart", 50, null,
+            createdAt = 100_000L, updatedAt = 200_000L, serverName = "essay.aac", serverMtime = 100L,
+        )
+        db.orations().insert(row)
+        val listing = RemoteEntry("essay.aac", "Server Title", 50, 10, "af_heart", 1024, 10, 110L, false)
+        val listingTokens = CopyOnWriteArrayList<String>()
+        server.onLibrary = { token ->
+            listingTokens.add(token)
+            if (listingTokens.size == 1) listOf(listing) else throw IOException("refresh unavailable")
+        }
+        val dispatched = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<Unit>()
+        server.onRename = {
+            dispatched.complete(Unit)
+            reply.await()
+        }
+
+        withTimeout(10_000) {
+            val pull = async { coord.syncNow() }
+            try {
+                dispatched.await()
+                val replacement = row.copy(
+                    createdAt = 201_000L, updatedAt = 201_000L, serverName = null, serverMtime = null,
+                    playheadMs = 123L, audioBytes = 456L,
+                )
+                db.orations().delete(row.id)
+                db.orations().insert(replacement)
+                reply.complete(Unit)
+
+                val summary = "Synced: 0 new from server, 0 renamed here, 1 renamed there"
+                assertEquals(summary, pull.await().getOrThrow())
+                assertEquals(summary, coord.state.value.accountSyncStatus)
+                assertEquals(listOf("essay.aac" to "Phone Title"), server.renames)
+                assertEquals(List(2) { "tok-user@example.com" }, listingTokens)
+                assertEquals(replacement, db.orations().byId(row.id))
+                assertEquals(
+                    listOf("0 new, 0/1 renames"),
+                    db.joblog().recent().filter { it.event == "sync-pull" }.map { it.detail },
+                )
+            } finally {
+                reply.complete(Unit)
+            }
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi::class)
+    @Test
+    fun `a title push skips an Oration whose active deletion just finished`() = runBlocking {
+        val row = OrationEntity(
+            "essay", "Local Title", "COMPLETE", "af_heart", 12, null,
+            createdAt = 100_000L, updatedAt = 200_000L, serverName = "essay.aac", serverMtime = 100L,
+        )
+        db.orations().insert(row)
+        narrationFacts.value = NarrationFacts(deletingIds = setOf(row.id))
+        val finishDeletionOnRead = AtomicBoolean(false)
+        val deleteRow = CompletableDeferred<Unit>()
+        val deletionCommitted = CountDownLatch(1)
+        val observedFacts = object : StateFlow<NarrationFacts> by narrationFacts {
+            override val value: NarrationFacts
+                get() {
+                    if (finishDeletionOnRead.compareAndSet(true, false)) {
+                        deleteRow.complete(Unit)
+                        // A deletion on another worker waits for this Room transaction to end.
+                        if (!db.inTransaction()) check(deletionCommitted.await(10, TimeUnit.SECONDS))
+                    }
+                    return narrationFacts.value
+                }
+        }
+        val coord = RealSyncCoordinator(
+            db, filesDir, server, store, observedFacts, publication,
+        ).also { coordinators.add(it) }
+        assertTrue(coord.connect("https://example.test", "user@example.com", "pw").isSuccess)
+        val requests = AtomicInteger()
+        server.onLibrary = {
+            if (requests.incrementAndGet() == 1) {
+                finishDeletionOnRead.set(true)
+                listOf(RemoteEntry("essay.aac", "Server Title", 12, 10, "af_heart", 400, 10, 110L, false))
+            } else {
+                emptyList()
+            }
+        }
+
+        withTimeout(10_000) {
+            val deletion = async(Dispatchers.IO) {
+                deleteRow.await()
+                try {
+                    db.orations().delete(row.id)
+                    narrationFacts.value = NarrationFacts()
+                } finally {
+                    deletionCommitted.countDown()
+                }
+            }
+            val result = coord.syncNow()
+            deletion.await()
+            assertNull(db.orations().byId(row.id))
+            assertTrue(narrationFacts.value.deletingIds.isEmpty())
+            assertTrue(server.renames.isEmpty())
+            assertEquals("Synced: 0 new from server, 0 renamed here, 0 renamed there", result.getOrThrow())
+            assertEquals(1, requests.get())
+        }
+    }
+
+    @Test
+    fun `a queued rename is skipped when its Oration is replaced before dispatch`() = runBlocking {
+        val coord = buildCoordinator()
+        assertTrue(coord.connect("https://example.test", "user@example.com", "pw").isSuccess)
+        val first = OrationEntity(
+            "first", "First Phone Title", "COMPLETE", "af_heart", 50, null,
+            createdAt = 100_000L, updatedAt = 200_000L, serverName = "first.aac", serverMtime = 100L,
+        )
+        val queued = first.copy(id = "queued", title = "Queued Phone Title", serverName = "queued.aac")
+        db.orations().insert(first)
+        db.orations().insert(queued)
+        val listing = listOf(
+            RemoteEntry("first.aac", "First Server Title", 50, 10, "af_heart", 1024, 10, 110L, false),
+            RemoteEntry("queued.aac", "Queued Server Title", 50, 10, "af_heart", 1024, 10, 111L, false),
+        )
+        val listingTokens = CopyOnWriteArrayList<String>()
+        server.onLibrary = { token ->
+            listingTokens.add(token)
+            if (listingTokens.size == 1) listing else throw IOException("refresh unavailable")
+        }
+        val firstDispatched = CompletableDeferred<Unit>()
+        val reply = CompletableDeferred<Unit>()
+        server.onRename = { name ->
+            if (name == "first.aac") {
+                firstDispatched.complete(Unit)
+                reply.await()
+            }
+        }
+
+        withTimeout(10_000) {
+            val pull = async { coord.syncNow() }
+            try {
+                firstDispatched.await()
+                val replacement = queued.copy(createdAt = 201_000L)
+                db.orations().delete(queued.id)
+                db.orations().insert(replacement)
+                db.orations().setPlayhead(first.id, 42L)
+                reply.complete(Unit)
+
+                val summary = "Synced: 0 new from server, 0 renamed here, 1 renamed there"
+                assertEquals(summary, pull.await().getOrThrow())
+                assertEquals(summary, coord.state.value.accountSyncStatus)
+                assertEquals(listOf("first.aac" to first.title), server.renames)
+                assertEquals(List(2) { "tok-user@example.com" }, listingTokens)
+                assertEquals(first.copy(serverMtime = 110L, playheadMs = 42L), db.orations().byId(first.id))
+                assertEquals(replacement, db.orations().byId(queued.id))
+                assertEquals(
+                    listOf("0 new, 0/1 renames"),
+                    db.joblog().recent().filter { it.event == "sync-pull" }.map { it.detail },
+                )
+            } finally {
+                reply.complete(Unit)
+            }
+        }
     }
 
     @Test
@@ -1571,15 +1885,19 @@ class SyncCoordinatorTest {
         val renames = CopyOnWriteArrayList<Pair<String, String>>()
         val uploads = CopyOnWriteArrayList<UploadRequest>()
         val narrationPosts = CopyOnWriteArrayList<NarrationPost>()
+        var onTokenRequested: (suspend (String) -> Unit)? = null
         var onAccount: (suspend (String) -> ServerAccount)? = null
         var onLibrary: (suspend (String) -> List<RemoteEntry>)? = null
         var onDownloadAudio: (suspend (String, File, (Long) -> Unit) -> Unit)? = null
         var onDownloadText: (suspend (String, File) -> Boolean)? = null
         var onUpload: (suspend (String) -> Boolean)? = null
+        var onRename: (suspend (String) -> Unit)? = null
         var onJobStatus: (suspend (String) -> ServerJob)? = null
 
-        override suspend fun requestToken(serverUrl: String, email: String, password: String, label: String): String =
-            "tok-$email"
+        override suspend fun requestToken(serverUrl: String, email: String, password: String, label: String): String {
+            onTokenRequested?.invoke(email)
+            return "tok-$email"
+        }
 
         override suspend fun account(serverUrl: String, token: String): ServerAccount =
             onAccount?.invoke(token) ?: ServerAccount(token.removePrefix("tok-"), true, listOf("onyx"), "onyx")
@@ -1623,6 +1941,7 @@ class SyncCoordinatorTest {
 
         override suspend fun rename(serverUrl: String, token: String, name: String, title: String) {
             renames.add(name to title)
+            onRename?.invoke(name)
         }
 
         override suspend fun narrate(serverUrl: String, token: String, text: String, voice: String, title: String): String {

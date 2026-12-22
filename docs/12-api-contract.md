@@ -88,9 +88,15 @@ PUT with `If-None-Match: *`, 413 too large, 429 rate-limited.
 
 - Identity: `serverName` (the filename) is the sync key; the app stores it on
   its Oration row. Audio content is immutable per name - re-upload replaces.
-- **Pull**: single-flight library reconciliation pulls server entries; unknown
-  remote entries insert as SERVER_ONLY (metadata only) without duplicating rows
-  under concurrent syncs.
+- **Pull**. Library and Account refresh share one retained pull on the
+  connection that submitted it. A full listing is applied in one Room
+  transaction. Unknown filenames insert as server-only Orations unless an
+  unlinked upload on that connection has reserved the name. The listing's
+  writes and pulled rename logs commit together. The pull summary is logged
+  after the title pushes. These writes, rename receipts, and modification-time
+  refresh writes finish before a connection change or skip their writes if
+  the change wins. Only the current connection's current pull can publish
+  the summary or clear its busy state.
 - **Server narration**: Confirm defaults to on-device narration. A saved opt-in
   binds a voice to its offer on the current connection. Confirm refreshes
   capabilities when it enters the screen or changes connections. Only the
@@ -102,7 +108,7 @@ PUT with `If-None-Match: *`, 413 too large, 429 rate-limited.
   when Confirm is recreated. A matching-epoch `401` fails that connection's
   active request regardless of which sync operation received it. After a named
   `done`, the request waits for any earlier reconciliation and then joins or
-  starts one admitted after the terminal poll on the submitting connection.
+  starts a fresh pull on the submitting connection if it still owns the request.
   The fresh pull publishes the saved Oration through the Library flow. A
   non-auth pull failure completes narration with a sync warning.
 - **Download**: the user taps a server-only Oration. The client admits by local
@@ -124,12 +130,21 @@ PUT with `If-None-Match: *`, 413 too large, 429 rate-limited.
   `409` using `<slug>-<6 chars of id>`. At completion, the current session
   can link only the same, still-unlinked Oration outside active deletion. The
   link and one uploaded log commit together, ordered with account changes and
-  preserving `updatedAt`. Push rename and upload run a best-effort library
-  refresh to capture the server's `serverMtime`.
-- **Renames**: last-write-wins using `e.mtime * 1000` (ms); pulled remote
-  renames update both `title` and `updatedAt` (`mtime * 1000`) and record a
-  local `"renamed"` activity log entry. Playhead persistence (`setPlayhead`),
-  `markSynced`, and `setDownloaded` never advance `updatedAt`.
+  preserving `updatedAt`.
+- **Renames**. A differing remote title wins when its modification time
+  exceeds the stored server modification time and is at least the local
+  `updatedAt` after conversion from seconds to milliseconds. The pull updates
+  `title`, `updatedAt`, and `serverMtime` with one local `"renamed"` log entry.
+  Otherwise the client plans a title push. Before PATCH and again on receipt
+  it checks ID, creation time, filename, title, `updatedAt`, and the stored
+  `serverMtime`, and skips an Oration being deleted. A matching receipt records
+  the listing's `mtime` as the baseline for refresh. A successful PATCH counts
+  in the summary even if its receipt was skipped.
+- **Modification-time refresh**. After a successful title PATCH or upload,
+  a fresh listing updates only `serverMtime` for current rows with matching
+  filenames and titles. It preserves the playhead, audio facts, and
+  `updatedAt`. A transient failure leaves an already committed upload link
+  and success intact. A matching `401` still expires the connection.
 - **Client transport and polling**: dynamic URL path segments (`jobId`,
   `name`) are RFC 3986 percent-encoded cleanly, rejecting blank or path
   traversal values. Error streams are always drained and closed; HTTP `401`
