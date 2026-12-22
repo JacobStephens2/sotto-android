@@ -19,7 +19,20 @@ The manifest guard compares each uses-permission name to the exact
 constitution boundary 3 and ADR-007 allowlist, on both flavors' debug and
 release APKs, and does not publish a release that fails it (issue #46).
 Confirm delegates draft state and submission to the Oration draft (issue #50).
-Updated 2026-12-15.
+Library reconciliation orders local writes with connection changes and
+binds title pushes and receipts to the saved Oration (issue #52).
+Updated 2026-12-22.
+
+## Library reconciliation (issue #52)
+
+- [x] Keep one retained pull per connection, including the fresh pull after
+      Server narration, and share modification-time refresh with upload
+- [x] Order Library writes with connection changes and revalidate title pushes
+      before dispatch and receipt
+- [x] Cover both pull commit orderings and the queued and in-flight rename
+      replacement races through `SyncCoordinator`
+- [x] Record the ordering rules in the glossary, architecture, sync contract,
+      and testing plan
 
 ## Oration draft (issue #50)
 

@@ -28,7 +28,7 @@ share sheet / file open / paste
         └── `local` flavor: NO network - no INTERNET permission exists (ADR-004).
             `sync` flavor wires SyncFactory in src/sync only (ADR-007):
             SyncCoordinator (shell/sync) ──▶ RemoteServer / SottoApi (/api/v1)
-            ├── single-flight library sync + LWW rename · CredentialStore
+            ├── Library reconciliation · CredentialStore
             ├── external sync-staging/ → Oration publication · deletingIds abort
             └── retained ServerNarrationState poll (Confirm · Library · Account)
 ```
@@ -238,12 +238,27 @@ share sheet / file open / paste
   `src/sync/` (`SottoApi` over stdlib `HttpURLConnection`,
   `EncryptedCredentialStore` over Android Keystore). `engine/` never imports
   Compose, shell, or network; `local` compiles without `src/sync/`.
-- **Ownership and isolation** - single-flight library reconciliation,
-  monotonic session epochs (cancelling child scope and active sockets on
-  off-main `disconnect()` or matching-epoch `401`), external staging in
+- **Ownership and isolation** - monotonic session epochs (cancelling child
+  scope and active sockets on off-main `disconnect()` or matching-epoch
+  `401`), external staging in
   `filesDir/sync-staging/` outside `orations/` (swept at startup so
   `OrationPublication.sweepOrphans()` never disturbs live transfers), active
   `deletingIds` cancellation.
+- **Library reconciliation** - a private module in the retained coordinator
+  owns the pull shared by Library and Account refresh, title decisions and
+  receipts, and the best-effort modification-time refresh used after rename
+  and upload. It reserves one pull per connection under the sync lock and
+  starts it outside the lock. Only the current connection's current pull
+  publishes status or clears the busy flag.
+  Local writes enter Room off-main, take the credential mutex inside the
+  transaction, and sample connection validity under the sync lock. The
+  credential mutex stays held through Room commit or rollback. Account
+  transitions release it before Room work or child drain. A transition that
+  wins this ordering skips the old write. Network calls and the Oration
+  publication monitor stay outside this write path.
+  Rename dispatch and receipt each recheck the saved Oration's ID, creation
+  time, linked filename, title, update time, and stored server modification
+  time, and skip active deletions.
 - **Server narration** - the Oration draft defaults to on-device narration and
   offers the advertised server voices from the current connection's capability
   probe (ADR-011). The draft receives updates from the Activity's lifecycle
@@ -260,8 +275,9 @@ share sheet / file open / paste
   acknowledges a matching completion before returning to Library with any sync
   warning. A named result waits for any earlier Library reconciliation and
   joins or starts a fresh pull on the submitting connection before completion.
-  Once admitted, the pull belongs to that connection. Matching-epoch expiry
-  fails the active request.
+  Request ownership is checked before and after waiting for the earlier pull.
+  Once admitted, the fresh pull belongs to that connection. Matching-epoch
+  expiry fails the active request.
 - **Download admission** - the Library submits only the Oration's ID and
   creation time and uses both for progress and repeat-tap suppression. The sync
   coordinator reserves a session child before waiting for Oration publication,

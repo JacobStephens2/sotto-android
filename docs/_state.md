@@ -1,5 +1,20 @@
 # _state.md - sotto-android session handoff
 
+2026-12-22: Issue #52 puts the retained pull, title reconciliation, and
+modification-time refresh inside Library reconciliation. Library and Account
+share one pull per connection. A named Server narration result waits for any
+older pull and checks request ownership again before joining a fresh pull.
+The upload link and reconciliation writes share one Room commit ordered with
+connection transitions. Title pushes recheck the saved Oration before PATCH
+and again before applying the receipt.
+
+On the original coordinator, the delayed-receipt regression assigned
+`essay.aac` and modification time `110` to an unlinked replacement row. With
+Library reconciliation, the replacement keeps its saved fields and the pull
+still counts the successful PATCH. Coordinator tests also hold an old
+listing through reconnect, hold a pulled rename during the connection
+transition, and replace a second queued title push before dispatch.
+
 2026-12-15: Issue #50 places the Oration draft behind Confirm. The draft exposes
 screen state and reader actions, saves the title, local voice, exact server
 choice, and accepted request ID, and follows the Activity's lifecycle-collected

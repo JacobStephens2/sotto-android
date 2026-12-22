@@ -67,9 +67,14 @@ internal class RealSyncCoordinator(
         var latestAccountProbe = 0L
     }
 
-    private class InFlightSync {
+    private class LibraryFlight(val session: Session) {
         val result = CompletableDeferred<Result<String>>()
         lateinit var job: Job
+
+        suspend fun await(): Result<String> {
+            job.start()
+            return result.await()
+        }
     }
 
     private class NarrationRequest(val session: Session, val id: String) {
@@ -91,11 +96,25 @@ internal class RealSyncCoordinator(
         var localCommitted: Boolean = false,
     )
 
-    private data class RenamePush(
-        val orationId: String,
+    private class RenamePush(
+        row: OrationEntity,
         val serverName: String,
-        val title: String,
-        val previousMtime: Long,
+        val listingMtime: Long,
+    ) {
+        val identity = OrationIdentity(row.id, row.createdAt)
+        val title = row.title
+        private val updatedAt = row.updatedAt
+        private val serverMtime = row.serverMtime
+
+        fun matches(row: OrationEntity?): Boolean =
+            row != null && identity.matches(row) && row.serverName == serverName &&
+                row.title == title && row.updatedAt == updatedAt && row.serverMtime == serverMtime
+    }
+
+    private data class PulledLibrary(
+        val newCount: Int,
+        val renamedLocal: Int,
+        val pendingPushes: List<RenamePush>,
     )
 
     private val coordinatorJob = SupervisorJob()
@@ -109,7 +128,7 @@ internal class RealSyncCoordinator(
     private var touchedAuth = false
     private var currentSession: Session? = null
     private var activeConnectJob: Job? = null
-    private var activeSync: InFlightSync? = null
+    private val library = LibraryReconciliation()
     private val serverNarration = ServerNarration()
     private val activeDownloads = mutableMapOf<OrationIdentity, ActiveDownload>()
     private val activeUploads = mutableMapOf<String, ActiveUpload>()
@@ -221,37 +240,7 @@ internal class RealSyncCoordinator(
 
     override suspend fun syncNow(): Result<String> {
         initDone.await()
-        val flight = synchronized(coordinatorLock) {
-            val session = currentSession
-                ?: return Result.failure(IllegalStateException("Not connected"))
-            reserveReconciliationLocked(session)
-        }
-        flight.job.start()
-        return flight.result.await()
-    }
-
-    private fun reserveReconciliationLocked(session: Session): InFlightSync {
-        activeSync?.let { return it }
-        val flight = InFlightSync()
-        flight.job = session.scope.launch(start = CoroutineStart.LAZY) {
-            finishReconciliation(flight, runReconciliation(session))
-        }
-        activeSync = flight
-        _state.update { it.copy(syncingLibrary = true) }
-        flight.job.invokeOnCompletion { error ->
-            if (error != null) finishReconciliation(flight, Result.failure(error))
-        }
-        return flight
-    }
-
-    private fun finishReconciliation(flight: InFlightSync, result: Result<String>) {
-        synchronized(coordinatorLock) {
-            if (activeSync === flight) {
-                activeSync = null
-                _state.update { it.copy(syncingLibrary = false) }
-            }
-        }
-        flight.result.complete(result)
+        return library.refresh()
     }
 
     override suspend fun download(identity: OrationIdentity): Result<Unit> {
@@ -380,120 +369,199 @@ internal class RealSyncCoordinator(
         return done
     }
 
-    // --- Execution paths --------------------------------------------------
+    private inner class LibraryReconciliation {
+        private var activeFlight: LibraryFlight? = null
 
-    private suspend fun runReconciliation(session: Session): Result<String> {
-        checkSessionActive(session)
-        try {
-            val entries = api.library(session.serverUrl, session.token)
-            val dao = db.orations()
-            val pendingPushes = mutableListOf<RenamePush>()
-            var newCount = 0
-            var renamedLocal = 0
-            var renamedRemote = 0
+        suspend fun refresh(): Result<String> {
+            val flight = synchronized(coordinatorLock) {
+                val session = currentSession
+                    ?: return Result.failure(IllegalStateException("Not connected"))
+                reserveLocked(session)
+            }
+            return flight.await()
+        }
 
-            db.runInTransaction {
+        suspend fun refreshAfterEarlierPull(session: Session, ownsRequestLocked: () -> Boolean): Result<String>? {
+            val earlier = synchronized(coordinatorLock) {
+                if (!ownsRequestLocked()) return null
+                activeFlight
+            }
+            earlier?.await()
+            val fresh = synchronized(coordinatorLock) {
+                if (!ownsRequestLocked()) return null
+                reserveLocked(session)
+            }
+            return fresh.await()
+        }
+
+        fun resetLocked() {
+            activeFlight = null
+        }
+
+        private fun reserveLocked(session: Session): LibraryFlight {
+            activeFlight?.let { return it }
+            val flight = LibraryFlight(session)
+            flight.job = session.scope.launch(start = CoroutineStart.LAZY) {
+                finish(flight, pull(session))
+            }
+            activeFlight = flight
+            _state.update { it.copy(syncingLibrary = true) }
+            flight.job.invokeOnCompletion { error ->
+                if (error != null) finish(flight, Result.failure(error))
+            }
+            return flight
+        }
+
+        private fun finish(flight: LibraryFlight, result: Result<String>) {
+            val current = synchronized(coordinatorLock) {
+                val ownsFlight = currentSession === flight.session && activeFlight === flight
+                if (ownsFlight) {
+                    activeFlight = null
+                    val status = result.fold(
+                        onSuccess = { it },
+                        onFailure = { error ->
+                            when (error) {
+                                is CancellationException, is UnauthorizedApiException -> null
+                                else -> "Sync failed: ${error.message}"
+                            }
+                        },
+                    )
+                    _state.update { it.copy(syncingLibrary = false, accountSyncStatus = status ?: it.accountSyncStatus) }
+                }
+                ownsFlight
+            }
+            val outcome = if (!current && result.isSuccess) {
+                Result.failure(CancellationException("Sync session superseded"))
+            } else {
+                result
+            }
+            flight.result.complete(outcome)
+        }
+
+        private suspend fun pull(session: Session): Result<String> {
+            return try {
                 checkSessionActive(session)
+                val entries = api.library(session.serverUrl, session.token)
+                val (newCount, renamedLocal, pendingPushes) = applyListing(session, entries)
+                var renamedRemote = 0
+                for (push in pendingPushes) {
+                    if (pushTitle(session, push)) renamedRemote++
+                }
+                if (renamedRemote > 0) refreshServerMtimesBestEffort(session)
+
+                commitForSession(session) {
+                    JobLog(db.joblog(), clock).log(
+                        "sync-pull", "", detail = "$newCount new, $renamedLocal/$renamedRemote renames",
+                    )
+                }
+                Result.success("Synced: $newCount new from server, $renamedLocal renamed here, $renamedRemote renamed there")
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                if (t is UnauthorizedApiException) {
+                    expireSessionIfEpochMatches(session.epoch)
+                } else {
+                    runCatching {
+                        commitForSession(session) {
+                            JobLog(db.joblog(), clock).log("error", "sync", detail = t.message ?: t.toString())
+                        }
+                    }.onFailure { if (it is CancellationException) throw it }
+                }
+                Result.failure(t)
+            }
+        }
+
+        private suspend fun applyListing(session: Session, entries: List<RemoteEntry>): PulledLibrary =
+            commitForSession(session) {
+                val dao = db.orations()
                 val activeUploadTargets = synchronized(coordinatorLock) {
                     activeUploads.values
                         .filter { it.epoch == session.epoch && !it.localCommitted }
                         .flatMap { it.candidateNames }
                         .toSet()
                 }
-                for (e in entries) {
-                    val row = dao.byServerName(e.name)
-                    if (row == null) {
-                        if (e.name in activeUploadTargets) continue
-                        dao.insert(
-                            OrationEntity(
-                                id = idGenerator(),
-                                title = e.title,
-                                status = "COMPLETE",
-                                voiceId = e.voice ?: "af_heart",
-                                words = e.words ?: 0,
-                                chunksTotal = null,
-                                audioBytes = e.size,
-                                audioDurationMs = (e.durationSecs ?: 0) * 1000,
-                                narratedMs = (e.secs ?: 0) * 1000,
-                                createdAt = e.mtime * 1000,
-                                updatedAt = e.mtime * 1000,
-                                serverName = e.name,
-                                serverMtime = e.mtime,
-                                downloaded = false,
-                            ),
-                        )
-                        newCount++
-                    } else if (e.title != row.title) {
-                        if (e.mtime > (row.serverMtime ?: 0) && e.mtime * 1000 >= row.updatedAt) {
-                            dao.rename(row.id, e.title, e.mtime * 1000)
-                            dao.markSynced(row.id, e.name, e.mtime)
-                            JobLog(db.joblog(), clock).log("renamed", e.title, row.id, "server")
-                            renamedLocal++
-                        } else {
-                            pendingPushes.add(RenamePush(row.id, e.name, row.title, e.mtime))
+                val pendingPushes = mutableListOf<RenamePush>()
+                var newCount = 0
+                var renamedLocal = 0
+                for (entry in entries) {
+                    val row = dao.byServerName(entry.name)
+                    val mtimeMs = entry.mtime * 1000
+                    when {
+                        row == null -> {
+                            if (entry.name in activeUploadTargets) continue
+                            dao.insert(
+                                OrationEntity(
+                                    id = idGenerator(),
+                                    title = entry.title,
+                                    status = "COMPLETE",
+                                    voiceId = entry.voice ?: "af_heart",
+                                    words = entry.words ?: 0,
+                                    chunksTotal = null,
+                                    audioBytes = entry.size,
+                                    audioDurationMs = (entry.durationSecs ?: 0) * 1000,
+                                    narratedMs = (entry.secs ?: 0) * 1000,
+                                    createdAt = mtimeMs,
+                                    updatedAt = mtimeMs,
+                                    serverName = entry.name,
+                                    serverMtime = entry.mtime,
+                                    downloaded = false,
+                                ),
+                            )
+                            newCount++
                         }
-                    } else {
-                        dao.markSynced(row.id, e.name, e.mtime)
+                        row.title == entry.title -> dao.markSynced(row.id, entry.name, entry.mtime)
+                        entry.mtime > (row.serverMtime ?: 0) && mtimeMs >= row.updatedAt -> {
+                            dao.rename(row.id, entry.title, mtimeMs)
+                            dao.markSynced(row.id, entry.name, entry.mtime)
+                            JobLog(db.joblog(), clock).log("renamed", entry.title, row.id, "server")
+                            renamedLocal++
+                        }
+                        else -> pendingPushes.add(RenamePush(row, entry.name, entry.mtime))
                     }
                 }
+                PulledLibrary(newCount, renamedLocal, pendingPushes)
             }
 
-            for (push in pendingPushes) {
+        private suspend fun pushTitle(session: Session, push: RenamePush): Boolean {
+            val matches = push.matchesCurrentOration()
+            checkSessionActive(session)
+            coroutineContext.ensureActive()
+            if (!matches) return false
+
+            api.rename(session.serverUrl, session.token, push.serverName, push.title)
+            commitForSession(session) {
+                if (push.matchesCurrentOration()) {
+                    db.orations().markSynced(push.identity.id, push.serverName, push.listingMtime)
+                }
+            }
+            return true
+        }
+
+        private fun RenamePush.matchesCurrentOration(): Boolean =
+            matches(db.orations().byId(identity.id)) && identity.id !in narrationFacts.value.deletingIds
+
+        suspend fun refreshServerMtimesBestEffort(session: Session) {
+            try {
                 checkSessionActive(session)
-                api.rename(session.serverUrl, session.token, push.serverName, push.title)
-                dao.markSynced(push.orationId, push.serverName, push.previousMtime)
-                renamedRemote++
-            }
-
-            if (renamedRemote > 0) {
-                refreshServerMtimesBestEffort(session)
-            }
-
-            JobLog(db.joblog(), clock).log(
-                "sync-pull",
-                "",
-                detail = "$newCount new, $renamedLocal/$renamedRemote renames",
-            )
-            val summary =
-                "Synced: $newCount new from server, $renamedLocal renamed here, $renamedRemote renamed there"
-            updateStateIfSessionActive(session) { it.copy(accountSyncStatus = summary) }
-            return Result.success(summary)
-        } catch (c: CancellationException) {
-            throw c
-        } catch (t: Throwable) {
-            if (t is UnauthorizedApiException) {
+                val entries = api.library(session.serverUrl, session.token)
+                commitForSession(session) {
+                    val dao = db.orations()
+                    for (entry in entries) {
+                        val row = dao.byServerName(entry.name) ?: continue
+                        if (row.title == entry.title) dao.markSynced(row.id, entry.name, entry.mtime)
+                    }
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (u: UnauthorizedApiException) {
                 expireSessionIfEpochMatches(session.epoch)
+            } catch (_: Throwable) {
+                // Follow-up refresh after an already-completed push/upload is strictly best-effort.
             }
-            val msg = "Sync failed: ${t.message}"
-            if (t !is UnauthorizedApiException) {
-                updateStateIfSessionActive(session) { it.copy(accountSyncStatus = msg) }
-                runCatching { JobLog(db.joblog(), clock).log("error", "sync", detail = t.message ?: t.toString()) }
-            }
-            return Result.failure(t)
         }
     }
 
-    private suspend fun refreshServerMtimesBestEffort(session: Session) {
-        try {
-            val entries = api.library(session.serverUrl, session.token)
-            val dao = db.orations()
-            db.runInTransaction {
-                checkSessionActive(session)
-                for (e in entries) {
-                    val row = dao.byServerName(e.name) ?: continue
-                    if (row.title == e.title) {
-                        dao.markSynced(row.id, e.name, e.mtime)
-                    }
-                }
-            }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (u: UnauthorizedApiException) {
-            expireSessionIfEpochMatches(session.epoch)
-        } catch (_: Throwable) {
-            // Follow-up refresh after an already-completed push/upload is strictly best-effort.
-        }
-    }
+    // --- Transfer execution ----------------------------------------------
 
     private suspend fun runDownload(session: Session, identity: OrationIdentity): Result<Unit> {
         val transferJob = checkNotNull(coroutineContext[Job])
@@ -588,7 +656,7 @@ internal class RealSyncCoordinator(
             synchronized(coordinatorLock) {
                 activeUploads[oration.id]?.takeIf { it.epoch == session.epoch }?.localCommitted = true
             }
-            refreshServerMtimesBestEffort(session)
+            library.refreshServerMtimesBestEffort(session)
             Result.success("Uploaded as $finalName")
         } catch (c: CancellationException) {
             throw c
@@ -604,24 +672,30 @@ internal class RealSyncCoordinator(
 
     private suspend fun linkUploadedOration(session: Session, oration: OrationEntity, name: String) {
         val completedAt = clock()
+        commitForSession(session) {
+            if (oration.id in narrationFacts.value.deletingIds) {
+                throw CancellationException("Oration deleted during upload")
+            }
+            val linked = db.orations().linkUpload(oration.id, oration.createdAt, name, completedAt / 1000)
+            if (linked == 0) {
+                throw CancellationException("Oration missing, replaced, or already linked after upload")
+            }
+            JobLog(db.joblog()) { completedAt }.log("uploaded", oration.title, oration.id, name)
+            if (oration.id in narrationFacts.value.deletingIds) {
+                throw CancellationException("Oration deleted during upload")
+            }
+        }
+    }
+
+    private suspend fun <T> commitForSession(session: Session, write: () -> T): T = withContext(ioDispatcher) {
         val commit = Any()
         try {
             db.withTransaction {
-                // Account changes stay outside the link commit, including the end of the Room transaction.
+                // Keep account changes outside the transaction through commit or rollback.
                 credentialMutex.lock(commit)
                 checkSessionActive(session)
-                if (oration.id in narrationFacts.value.deletingIds) {
-                    throw CancellationException("Oration deleted during upload")
-                }
-                val linked = db.orations().linkUpload(oration.id, oration.createdAt, name, completedAt / 1000)
-                if (linked == 0) {
-                    throw CancellationException("Oration missing, replaced, or already linked after upload")
-                }
-                JobLog(db.joblog()) { completedAt }.log("uploaded", oration.title, oration.id, name)
                 coroutineContext.ensureActive()
-                if (oration.id in narrationFacts.value.deletingIds) {
-                    throw CancellationException("Oration deleted during upload")
-                }
+                write().also { coroutineContext.ensureActive() }
             }
         } finally {
             if (credentialMutex.holdsLock(commit)) credentialMutex.unlock(commit)
@@ -725,17 +799,8 @@ internal class RealSyncCoordinator(
             }
 
         private suspend fun reconcileResult(request: NarrationRequest, name: String) {
-            val earlier = synchronized(coordinatorLock) {
-                if (!ownsLocked(request)) return
-                activeSync
-            }
-            earlier?.result?.await()
-            val fresh = synchronized(coordinatorLock) {
-                if (!ownsLocked(request)) return
-                reserveReconciliationLocked(request.session)
-            }
-            fresh.job.start()
-            val error = fresh.result.await().exceptionOrNull()
+            val result = library.refreshAfterEarlierPull(request.session) { ownsLocked(request) } ?: return
+            val error = result.exceptionOrNull()
             publish(request, ServerNarrationState.Completed(request.id, name, error?.let { it.message ?: it.toString() }))
         }
 
@@ -828,17 +893,6 @@ internal class RealSyncCoordinator(
 
     // --- Session & staging housekeeping ----------------------------------
 
-    private inline fun updateStateIfSessionActive(
-        session: Session,
-        crossinline transform: (SyncState) -> SyncState,
-    ) {
-        synchronized(coordinatorLock) {
-            if (currentSession?.epoch == session.epoch) {
-                _state.update { transform(it) }
-            }
-        }
-    }
-
     private fun installSessionLocked(serverUrl: String, email: String, token: String): Session? =
         synchronized(coordinatorLock) {
             val old = currentSession
@@ -847,7 +901,7 @@ internal class RealSyncCoordinator(
             val sScope = CoroutineScope(sJob + ioDispatcher)
             val connectionId = SyncConnectionId(UUID.randomUUID().toString())
             currentSession = Session(epoch, connectionId, serverUrl, email, token, sJob, sScope)
-            activeSync = null
+            library.resetLocked()
             serverNarration.invalidateLocked()
             activeDownloads.clear()
             activeUploads.clear()
@@ -864,7 +918,7 @@ internal class RealSyncCoordinator(
     ): Session? = synchronized(coordinatorLock) {
         val old = currentSession
         currentSession = null
-        activeSync = null
+        library.resetLocked()
         serverNarration.invalidateLocked()
         activeDownloads.clear()
         activeUploads.clear()
