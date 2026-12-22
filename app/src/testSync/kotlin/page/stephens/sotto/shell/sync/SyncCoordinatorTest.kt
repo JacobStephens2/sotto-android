@@ -573,12 +573,15 @@ class SyncCoordinatorTest {
         db.orations().insert(row)
         narrationFacts.value = NarrationFacts(deletingIds = setOf(row.id))
         val finishDeletionOnRead = AtomicBoolean(false)
+        val deleteRow = CompletableDeferred<Unit>()
+        val deletionCommitted = CountDownLatch(1)
         val observedFacts = object : StateFlow<NarrationFacts> by narrationFacts {
             override val value: NarrationFacts
                 get() {
-                    if (finishDeletionOnRead.compareAndSet(true, false) && !db.inTransaction()) {
-                        db.orations().delete(row.id)
-                        narrationFacts.value = NarrationFacts()
+                    if (finishDeletionOnRead.compareAndSet(true, false)) {
+                        deleteRow.complete(Unit)
+                        // A deletion on another worker waits for this Room transaction to end.
+                        if (!db.inTransaction()) check(deletionCommitted.await(10, TimeUnit.SECONDS))
                     }
                     return narrationFacts.value
                 }
@@ -597,10 +600,24 @@ class SyncCoordinatorTest {
             }
         }
 
-        val result = withTimeout(10_000) { coord.syncNow() }
-        assertEquals(emptyList<Pair<String, String>>(), server.renames.toList())
-        assertEquals("Synced: 0 new from server, 0 renamed here, 0 renamed there", result.getOrThrow())
-        assertEquals(1, requests.get())
+        withTimeout(10_000) {
+            val deletion = async(Dispatchers.IO) {
+                deleteRow.await()
+                try {
+                    db.orations().delete(row.id)
+                    narrationFacts.value = NarrationFacts()
+                } finally {
+                    deletionCommitted.countDown()
+                }
+            }
+            val result = coord.syncNow()
+            deletion.await()
+            assertNull(db.orations().byId(row.id))
+            assertTrue(narrationFacts.value.deletingIds.isEmpty())
+            assertTrue(server.renames.isEmpty())
+            assertEquals("Synced: 0 new from server, 0 renamed here, 0 renamed there", result.getOrThrow())
+            assertEquals(1, requests.get())
+        }
     }
 
     @Test
