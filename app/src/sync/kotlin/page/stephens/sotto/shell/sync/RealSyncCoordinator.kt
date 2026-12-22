@@ -523,7 +523,8 @@ internal class RealSyncCoordinator(
             }
 
         private suspend fun pushTitle(session: Session, push: RenamePush): Boolean {
-            val matches = push.matchesCurrentOration()
+            // A concurrent deletion must finish its Room write before clearing its deletion flag.
+            val matches = db.withTransaction { push.matchesCurrentOration() }
             checkSessionActive(session)
             coroutineContext.ensureActive()
             if (!matches) return false

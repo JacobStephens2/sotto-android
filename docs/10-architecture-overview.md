@@ -256,9 +256,9 @@ share sheet / file open / paste
   transitions release it before Room work or child drain. A transition that
   wins this ordering skips the old write. Network calls and the Oration
   publication monitor stay outside this write path.
-  Rename dispatch and receipt each recheck the saved Oration's ID, creation
-  time, linked filename, title, update time, and stored server modification
-  time, and skip active deletions.
+  Rename dispatch and receipt each use Room to check the saved Oration's ID,
+  creation time, linked filename, title, update time, and stored server
+  modification time while checking for active deletion.
 - **Server narration** - the Oration draft defaults to on-device narration and
   offers the advertised server voices from the current connection's capability
   probe (ADR-011). The draft receives updates from the Activity's lifecycle

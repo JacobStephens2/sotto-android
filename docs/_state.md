@@ -13,7 +13,9 @@ On the original coordinator, the delayed-receipt regression assigned
 Library reconciliation, the replacement keeps its saved fields and the pull
 still counts the successful PATCH. Coordinator tests also hold an old
 listing through reconnect, hold a pulled rename during the connection
-transition, and replace a second queued title push before dispatch.
+transition, and replace a second queued title push before dispatch. Review
+reproduced a PATCH when a deletion finished between the row lookup and the
+deletion check. Both are now sampled in a Room transaction before dispatch.
 
 2026-12-15: Issue #50 places the Oration draft behind Confirm. The draft exposes
 screen state and reader actions, saves the title, local voice, exact server

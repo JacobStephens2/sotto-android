@@ -110,6 +110,8 @@
     a PATCH response while replacing the target Oration, and hold the first
     PATCH while replacing the next queued target. Check the exact requests,
     rename count, and saved identities with the optional refresh isolated.
+    Cover a deletion finishing at the title dispatch check so a lookup
+    cannot pair the removed row with the cleared deletion flag.
   - `SyncUiTest`: Robolectric Compose caller coverage for Account connection/sync
     across recreation and off-main disconnect, Library download progress across
     recreation, repeat-tap suppression, replacement taps during old progress,
