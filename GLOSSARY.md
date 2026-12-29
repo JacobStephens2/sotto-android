@@ -28,6 +28,11 @@ from submission through polling and reconciliation of that account's Library.
 A connected session's pull of saved server entries and reconciliation of
 titles and server modification times with the local Library.
 
+**Oration transfer**:
+One connected session's explicit upload or download of an Oration. Matching
+callers share progress and one result through local publication or linking
+and any follow-up upload refresh.
+
 **Oration publication**:
 Process-scoped ownership of making an Oration's saved source, downloaded audio,
 and matching Room facts available, including pre-commit rollback, row-first

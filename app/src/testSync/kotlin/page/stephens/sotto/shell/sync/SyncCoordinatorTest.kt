@@ -747,6 +747,136 @@ class SyncCoordinatorTest {
     }
 
     @Test
+    fun `deletion that finishes before the facts collector resumes cancels the upload`() = runBlocking {
+        val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val coord = buildCoordinator(ioDispatcher = worker)
+        try {
+            coord.connect("http://s", "a@example.com", "pw").getOrThrow()
+            val row = OrationEntity(
+                "essay", "Essay", "COMPLETE", "af_heart", 10, 1,
+                createdAt = 1, updatedAt = 1,
+            )
+            db.orations().insert(row)
+            val dir = File(filesDir, "orations/essay").apply { mkdirs() }
+            File(dir, "audio.aac").writeText("local")
+            val entered = CompletableDeferred<Unit>()
+            server.onUpload = {
+                entered.complete(Unit)
+                awaitCancellation()
+            }
+            withTimeout(10_000) {
+                val upload = async { coord.upload(row.id, row.createdAt) }
+                entered.await()
+                withContext(worker) {
+                    narrationFacts.value = NarrationFacts(deletingIds = setOf(row.id))
+                    publication.remove(row.id)
+                    narrationFacts.value = NarrationFacts()
+                }
+                assertTrue(upload.await().exceptionOrNull() is CancellationException)
+                assertTrue(coord.state.value.activeUploads.isEmpty())
+            }
+        } finally {
+            coord.shutdown().await()
+            worker.close()
+        }
+    }
+
+    @Test
+    fun `session cancellation before dispatch settles shared download and upload waiters`() = runBlocking {
+        val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val coord = buildCoordinator(ioDispatcher = worker)
+        try {
+            coord.connect("http://s", "a@example.com", "pw").getOrThrow()
+            val row = OrationEntity("queued", "Essay", "COMPLETE", "af_heart", 10, 1, createdAt = 1, updatedAt = 1)
+            db.orations().insert(row)
+            val remote = OrationIdentity("remote", 2)
+            withTimeout(10_000) {
+                // Occupy the sole worker through admission so no session child can start.
+                withContext(worker) {
+                    val readers = List(2) { async(start = CoroutineStart.UNDISPATCHED) { coord.download(remote) } }
+                    val writers = List(2) {
+                        async(start = CoroutineStart.UNDISPATCHED) { coord.upload(row.id, row.createdAt) }
+                    }
+                    assertEquals(mapOf(remote to 0), coord.state.value.activeDownloads)
+                    assertEquals(setOf(OrationIdentity(row.id, row.createdAt)), coord.state.value.activeUploads)
+                    val done = coord.shutdown()
+                    for (result in readers.awaitAll() + writers.awaitAll()) {
+                        assertTrue(result.exceptionOrNull() is CancellationException)
+                    }
+                    done.await()
+                }
+            }
+            assertTrue(coord.state.value.activeDownloads.isEmpty())
+            assertTrue(coord.state.value.activeUploads.isEmpty())
+        } finally {
+            coord.shutdown().await()
+            worker.close()
+        }
+    }
+
+    @Test
+    fun `shared download settles while upload stays busy after callers leave`() = runBlocking(Dispatchers.IO) {
+        val coord = buildCoordinator()
+        coord.connect("http://s", "a@example.com", "pw").getOrThrow()
+        val local = OrationEntity("local", "Essay", "COMPLETE", "af_heart", 10, 1, createdAt = 1, updatedAt = 1)
+        val remote = local.copy(id = "remote", serverName = "remote.aac", downloaded = false, audioBytes = 8)
+        val upload = OrationIdentity(local.id, local.createdAt)
+        val download = OrationIdentity(remote.id, remote.createdAt)
+        db.orations().insert(local)
+        db.orations().insert(remote)
+        File(filesDir, "orations/local").mkdirs()
+        File(filesDir, "orations/local/audio.aac").writeText("local")
+        val uploading = CompletableDeferred<Unit>()
+        val downloading = CompletableDeferred<(Long) -> Unit>()
+        val finishUpload = CompletableDeferred<Unit>()
+        val finishDownload = CompletableDeferred<Unit>()
+        val downloads = AtomicInteger()
+        server.onUpload = {
+            uploading.complete(Unit)
+            finishUpload.await()
+            true
+        }
+        server.onDownloadAudio = { _, dest, progress ->
+            downloads.incrementAndGet()
+            dest.parentFile!!.mkdirs()
+            dest.writeText("book")
+            downloading.complete(progress)
+            finishDownload.await()
+        }
+
+        withTimeout(10_000) {
+            val firstDownload = async { coord.download(download) }
+            val progress = downloading.await()
+            val firstUpload = async { coord.upload(local.id, local.createdAt) }
+            uploading.await()
+            // Capture the snapshot as soon as the shared result reaches a waiter.
+            val reader = async(Dispatchers.Unconfined) { coord.download(download) to coord.state.value }
+            val uploader = async(start = CoroutineStart.UNDISPATCHED) { coord.upload(local.id, local.createdAt) }
+            firstDownload.cancel()
+            firstUpload.cancel()
+            progress(2)
+            assertEquals(mapOf(download to 25), coord.state.value.activeDownloads)
+            assertEquals(setOf(upload), coord.state.value.activeUploads)
+            finishDownload.complete(Unit)
+            val (result, snapshot) = reader.await()
+            result.getOrThrow()
+            assertTrue(snapshot.activeDownloads.isEmpty())
+            assertEquals(setOf(upload), snapshot.activeUploads)
+            assertFalse(uploader.isCompleted)
+            finishUpload.complete(Unit)
+            assertEquals("Uploaded as essay.aac", uploader.await().getOrThrow())
+            assertTrue(coord.state.value.activeUploads.isEmpty())
+        }
+        assertEquals(1, downloads.get())
+        assertEquals("essay.aac", server.uploads.single().name)
+        assertEquals("book", File(filesDir, "orations/remote/audio.aac").readText())
+        assertEquals(remote.copy(downloaded = true, audioBytes = 4), db.orations().byId(remote.id))
+        assertEquals("essay.aac", db.orations().byId(local.id)!!.serverName)
+        assertEquals(1, db.joblog().count(remote.id, "downloaded"))
+        assertEquals(1, db.joblog().count(local.id, "uploaded"))
+    }
+
+    @Test
     fun `upload dedupes concurrent calls and prevents syncNow from creating a duplicate row`() = runBlocking {
         val coord = buildCoordinator()
         coord.awaitInitialized()
@@ -1067,6 +1197,125 @@ class SyncCoordinatorTest {
         assertEquals(current, db.orations().byId("available"))
         assertEquals(0, calls.get())
         assertEquals(0, db.joblog().count("available", "downloaded"))
+    }
+
+    @Test
+    fun `reconnect ignores late progress and cleanup for the same download identity`() = runBlocking {
+        val coord = buildCoordinator()
+        coord.connect("http://s", "old@example.com", "pw").getOrThrow()
+        val row = OrationEntity(
+            "essay", "Essay", "COMPLETE", "af_heart", 10, null,
+            audioBytes = 20, createdAt = 1, updatedAt = 1, serverName = "essay.aac", downloaded = false,
+        )
+        db.orations().insert(row)
+        val identity = OrationIdentity(row.id, row.createdAt)
+        val oldProgress = CompletableDeferred<(Long) -> Unit>()
+        val started = CompletableDeferred<Unit>()
+        val drainOld = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        server.onDownloadAudio = { _, dest, progress ->
+            dest.parentFile!!.mkdirs()
+            if (calls.incrementAndGet() == 1) {
+                dest.writeText("old")
+                progress(3)
+                oldProgress.complete(progress)
+                withContext(NonCancellable) { withTimeout(10_000) { drainOld.await() } }
+            } else {
+                dest.writeText("current")
+                progress(10)
+                started.complete(Unit)
+                finish.await()
+            }
+        }
+
+        withTimeout(10_000) {
+            val previous = async { coord.download(identity) }
+            val late = oldProgress.await()
+            try {
+                val reconnect = async { coord.connect("http://s", "new@example.com", "pw") }
+                val connected = coord.state.first { it.accountEmail == "new@example.com" }
+                assertTrue(connected.activeDownloads.isEmpty())
+                val current = async { coord.download(identity) }
+                started.await()
+                late(19)
+                assertEquals(mapOf(identity to 50), coord.state.value.activeDownloads)
+                drainOld.complete(Unit)
+                reconnect.await().getOrThrow()
+                assertTrue(previous.await().exceptionOrNull() is CancellationException)
+                late(20)
+                assertEquals(mapOf(identity to 50), coord.state.value.activeDownloads)
+                val repeat = async(start = CoroutineStart.UNDISPATCHED) { coord.download(identity) }
+                finish.complete(Unit)
+                current.await().getOrThrow()
+                repeat.await().getOrThrow()
+            } finally {
+                drainOld.complete(Unit)
+            }
+        }
+        assertEquals(2, calls.get())
+        assertTrue(coord.state.value.activeDownloads.isEmpty())
+        assertEquals("current", File(filesDir, "orations/essay/audio.aac").readText())
+        assertEquals(row.copy(downloaded = true, audioBytes = 7), db.orations().byId(row.id))
+        assertEquals(1, db.joblog().count(row.id, "downloaded"))
+    }
+
+    @Test
+    fun `deleting one ID cancels overlapping downloads and the busy upload for all waiters`() = runBlocking {
+        val coord = buildCoordinator()
+        coord.connect("http://s", "a@example.com", "pw").getOrThrow()
+        val row = OrationEntity(
+            "essay", "Essay", "COMPLETE", "af_heart", 10, null,
+            audioBytes = 20, createdAt = 1, updatedAt = 1, serverName = "essay.aac", downloaded = false,
+        )
+        db.orations().insert(row)
+        val old = OrationIdentity(row.id, 1)
+        val replacement = OrationIdentity(row.id, 2)
+        val local = row.copy(createdAt = 3, serverName = null, downloaded = true)
+        File(filesDir, "orations/essay").mkdirs()
+        val audio = File(filesDir, "orations/essay/audio.aac").apply { writeText("local") }
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        val uploading = CompletableDeferred<Unit>()
+        val downloads = AtomicInteger()
+        server.onDownloadAudio = { _, _, progress ->
+            progress(5)
+            if (downloads.incrementAndGet() == 1) first.complete(Unit) else second.complete(Unit)
+            awaitCancellation()
+        }
+        server.onUpload = {
+            uploading.complete(Unit)
+            awaitCancellation()
+        }
+
+        withTimeout(10_000) {
+            val previous = async { coord.download(old) }
+            first.await()
+            db.orations().update(row.copy(createdAt = 2))
+            val current = async { coord.download(replacement) }
+            second.await()
+            val joined = async(start = CoroutineStart.UNDISPATCHED) { coord.download(replacement) }
+            db.orations().update(local)
+            val upload = async { coord.upload(local.id, local.createdAt) }
+            uploading.await()
+            db.orations().update(local.copy(createdAt = 4))
+            assertTrue(coord.upload(local.id, 3).exceptionOrNull() is IllegalArgumentException)
+            assertTrue(coord.upload(local.id, 4).exceptionOrNull() is IllegalStateException)
+            assertEquals(mapOf(old to 25, replacement to 25), coord.state.value.activeDownloads)
+            assertEquals(setOf(OrationIdentity(row.id, 3)), coord.state.value.activeUploads)
+            narrationFacts.value = NarrationFacts(deletingIds = setOf(row.id))
+            for (result in listOf(previous.await(), current.await(), joined.await(), upload.await())) {
+                assertTrue(result.exceptionOrNull() is CancellationException)
+            }
+        }
+        assertTrue(coord.state.value.activeDownloads.isEmpty())
+        assertTrue(coord.state.value.activeUploads.isEmpty())
+        assertEquals(2, downloads.get())
+        assertEquals(1, server.uploads.size)
+        assertEquals("local", audio.readText())
+        assertEquals(local.copy(createdAt = 4), db.orations().byId(row.id))
+        assertEquals(0, db.joblog().count(row.id, "downloaded"))
+        assertEquals(0, db.joblog().count(row.id, "uploaded"))
     }
 
     @Test

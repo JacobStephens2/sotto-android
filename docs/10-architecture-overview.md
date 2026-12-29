@@ -278,6 +278,17 @@ share sheet / file open / paste
   Request ownership is checked before and after waiting for the earlier pull.
   Once admitted, the fresh pull belongs to that connection. Matching-epoch
   expiry fails the active request.
+- **Oration transfer** - the retained coordinator delegates explicit downloads
+  and uploads to one private owner. Under the sync lock it reserves a lazy
+  session child and publishes both active snapshots together. Work starts
+  outside the lock and Room. Each caller waits independently. Completion
+  removes only the owning entry and publishes progress before settling its
+  waiters, even when cancellation precedes dispatch. The coordinator observes
+  deletion on the facts publisher's thread so a busy IO queue cannot hide a
+  short deletion. It gathers all jobs for that ID across creation times under
+  the lock, then cancels them outside it.
+  Reconnect, disconnect and matching expiry clear both reservations and
+  snapshots with the session change, before the old session drains.
 - **Download admission** - the Library submits only the Oration's ID and
   creation time and uses both for progress and repeat-tap suppression. The sync
   coordinator reserves a session child before waiting for Oration publication,
@@ -293,10 +304,12 @@ share sheet / file open / paste
   same ID and creation time as the sheet.
 - **Upload admission** - the coordinator accepts only the ID and expected
   creation time. It reads the saved row off-main in a Room transaction and
-  checks session, deletion, local eligibility and any existing transfer before
-  reserving both server names. Matching requests join the retained transfer
-  through its refresh. Completion links the same, still-unlinked Oration and
-  writes its upload log in one transaction ordered with account changes.
+  checks the connection, deletion and saved identity under the sync lock.
+  A busy ID rejects a different creation time. Matching callers can join
+  through the modification-time refresh, even after linking. Only new uploads
+  require local eligibility. Library reconciliation skips new rows for both
+  possible server names reserved by this session until the link and upload
+  log commit together in a transaction ordered with account changes.
 
 ## Audio format decision (resolved by SPIKE-001)
 

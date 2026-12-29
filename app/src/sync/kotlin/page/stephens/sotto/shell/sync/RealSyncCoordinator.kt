@@ -81,21 +81,6 @@ internal class RealSyncCoordinator(
         lateinit var job: Job
     }
 
-    private class ActiveDownload(
-        val job: Job,
-        val deferred: Deferred<Result<Unit>>,
-        var pct: Int = 0,
-    )
-
-    private data class ActiveUpload(
-        val epoch: Long,
-        val identity: OrationIdentity,
-        val job: Job,
-        val candidateNames: Set<String>,
-        val deferred: Deferred<Result<String>>,
-        var localCommitted: Boolean = false,
-    )
-
     private class RenamePush(
         row: OrationEntity,
         val serverName: String,
@@ -130,8 +115,7 @@ internal class RealSyncCoordinator(
     private var activeConnectJob: Job? = null
     private val library = LibraryReconciliation()
     private val serverNarration = ServerNarration()
-    private val activeDownloads = mutableMapOf<OrationIdentity, ActiveDownload>()
-    private val activeUploads = mutableMapOf<String, ActiveUpload>()
+    private val transfers = OrationTransfers()
 
     private val _state = MutableStateFlow(SyncState())
     override val state: StateFlow<SyncState> = _state.asStateFlow()
@@ -156,11 +140,13 @@ internal class RealSyncCoordinator(
                 initDone.complete(Unit)
             }
         }
-        scope.launch {
+        // A deletion can start and finish while the IO queue is busy. Capture it on the
+        // facts publisher's thread before StateFlow can conflate it with the next snapshot.
+        scope.launch(Dispatchers.Unconfined) {
             narrationFacts
                 .map { it.deletingIds }
                 .distinctUntilChanged()
-                .collect { deleting -> cancelTransfersForDeleted(deleting) }
+                .collect { deleting -> transfers.cancelDeleted(deleting) }
         }
     }
 
@@ -243,114 +229,10 @@ internal class RealSyncCoordinator(
         return library.refresh()
     }
 
-    override suspend fun download(identity: OrationIdentity): Result<Unit> {
-        initDone.await()
-        val entry = synchronized(coordinatorLock) {
-            val session = currentSession
-                ?: return Result.failure(IllegalStateException("Not connected"))
-            if (identity.id in narrationFacts.value.deletingIds) {
-                return Result.failure(CancellationException("Oration is being deleted"))
-            }
-            activeDownloads[identity]?.takeIf { it.deferred.isActive && !it.job.isCancelled }
-                ?: reserveDownloadLocked(session, identity)
-        }
-        // Preparation can wait for rollback under the publication monitor.
-        entry.job.start()
-        return entry.deferred.await()
-    }
+    override suspend fun download(identity: OrationIdentity): Result<Unit> = transfers.download(identity)
 
-    private fun reserveDownloadLocked(session: Session, identity: OrationIdentity): ActiveDownload {
-        val result = CompletableDeferred<Result<Unit>>()
-        val job = session.scope.launch(start = CoroutineStart.LAZY) {
-            result.complete(runDownload(session, identity))
-        }
-        val entry = ActiveDownload(job, result)
-        activeDownloads[identity] = entry
-        publishTransferStateLocked()
-        job.invokeOnCompletion { err ->
-            synchronized(coordinatorLock) {
-                if (activeDownloads[identity] === entry) {
-                    activeDownloads.remove(identity)
-                    publishTransferStateLocked()
-                }
-            }
-            if (!result.isCompleted) {
-                result.complete(Result.failure(err ?: CancellationException("Download cancelled")))
-            }
-        }
-        return entry
-    }
-
-    override suspend fun upload(orationId: String, expectedCreatedAt: Long): Result<String> {
-        initDone.await()
-        val session = synchronized(coordinatorLock) { currentSession }
-            ?: return Result.failure(IllegalStateException("Not connected"))
-        val requested = OrationIdentity(orationId, expectedCreatedAt)
-        val admission = try {
-            withContext(ioDispatcher) {
-                // Order admission after any preceding upload's link commit.
-                val reservation = db.runInTransaction<Result<ActiveUpload>> {
-                    val oration = db.orations().byId(orationId)
-                    synchronized(coordinatorLock) {
-                        if (currentSession?.epoch != session.epoch) {
-                            return@runInTransaction Result.failure(CancellationException("Sync session superseded"))
-                        }
-                        if (orationId in narrationFacts.value.deletingIds) {
-                            return@runInTransaction Result.failure(CancellationException("Oration is being deleted"))
-                        }
-                        if (oration == null || !requested.matches(oration)) {
-                            return@runInTransaction Result.failure(IllegalArgumentException("Oration missing or replaced"))
-                        }
-                        val existing = activeUploads[orationId]?.takeIf { it.deferred.isActive }
-                        if (existing != null) {
-                            return@runInTransaction if (existing.identity == requested) {
-                                Result.success(existing)
-                            } else {
-                                Result.failure(IllegalStateException("Previous upload for this Oration ID is still finishing"))
-                            }
-                        }
-                        if (!oration.isEligibleForUpload()) {
-                            return@runInTransaction Result.failure(IllegalArgumentException("Oration is not eligible for upload"))
-                        }
-                        Result.success(reserveUploadLocked(session, oration))
-                    }
-                }
-                // Start outside Room and the lock, before returning to the caller's context.
-                reservation.onSuccess { it.job.start() }
-            }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (e: Exception) {
-            return Result.failure(e)
-        }
-        return admission.getOrElse { return Result.failure(it) }.deferred.await()
-    }
-
-    private fun reserveUploadLocked(session: Session, oration: OrationEntity): ActiveUpload {
-        val slug = slugifyTitle(oration.title)
-        val primaryName = "$slug.aac"
-        val altName = "$slug-${oration.id.take(6)}.aac"
-        val result = CompletableDeferred<Result<String>>()
-        val job = session.scope.launch(start = CoroutineStart.LAZY) {
-            result.complete(runUpload(session, oration, primaryName, altName))
-        }
-        val identity = OrationIdentity(oration.id, oration.createdAt)
-        val entry = ActiveUpload(session.epoch, identity, job, setOf(primaryName, altName), result)
-        activeUploads[oration.id] = entry
-        publishTransferStateLocked()
-        job.invokeOnCompletion { err ->
-            synchronized(coordinatorLock) {
-                if (activeUploads[oration.id] === entry) {
-                    activeUploads.remove(oration.id)
-                    publishTransferStateLocked()
-                }
-            }
-            if (!result.isCompleted) {
-                result.complete(Result.failure(err ?: CancellationException("Upload cancelled")))
-            }
-        }
-        return entry
-    }
+    override suspend fun upload(orationId: String, expectedCreatedAt: Long): Result<String> =
+        transfers.upload(OrationIdentity(orationId, expectedCreatedAt))
 
     override suspend fun refreshAccount(force: Boolean): Result<ServerAccount> = serverNarration.refreshAccount(force)
 
@@ -474,12 +356,7 @@ internal class RealSyncCoordinator(
         private suspend fun applyListing(session: Session, entries: List<RemoteEntry>): PulledLibrary =
             commitForSession(session) {
                 val dao = db.orations()
-                val activeUploadTargets = synchronized(coordinatorLock) {
-                    activeUploads.values
-                        .filter { it.epoch == session.epoch && !it.localCommitted }
-                        .flatMap { it.candidateNames }
-                        .toSet()
-                }
+                val activeUploadTargets = transfers.pendingNames(session)
                 val pendingPushes = mutableListOf<RenamePush>()
                 var newCount = 0
                 var renamedLocal = 0
@@ -562,128 +439,270 @@ internal class RealSyncCoordinator(
         }
     }
 
-    // --- Transfer execution ----------------------------------------------
+    private inner class OrationTransfers {
+        private val downloads = mutableMapOf<OrationIdentity, Download>()
+        private val uploads = mutableMapOf<String, Upload>()
 
-    private suspend fun runDownload(session: Session, identity: OrationIdentity): Result<Unit> {
-        val transferJob = checkNotNull(coroutineContext[Job])
-        fun valid(): Boolean = synchronized(coordinatorLock) {
-            transferJob.isActive && currentSession?.epoch == session.epoch &&
-                identity.id !in narrationFacts.value.deletingIds
-        }
-        var stagingDir: File? = null
-        var failureTitle = identity.id
-        return try {
-            val prepared = publication.prepareDownload(identity)
-            if (!valid()) throw CancellationException("Download invalidated during preparation")
-            val transfer = when (prepared) {
-                is DownloadPreparation.Ready -> prepared
-                DownloadPreparation.AlreadyAvailable -> return Result.success(Unit)
-                DownloadPreparation.NotServerEntry -> return Result.failure(IllegalArgumentException("not a server entry"))
-                is DownloadPreparation.Rejected -> throw CancellationException("Download rejected: ${prepared.reason}")
-                is DownloadPreparation.StorageFailure -> throw prepared.cause
+        private abstract inner class Transfer<T>(val session: Session, val identity: OrationIdentity) {
+            // A waiter can leave without cancelling the session child or its other waiters.
+            private val result = CompletableDeferred<Result<T>>()
+            private var outcome: Result<T>? = null
+            val job = session.scope.launch(start = CoroutineStart.LAZY) {
+                outcome = execute()
             }
-            failureTitle = transfer.title
-            stagingDir = File(filesDir, "$STAGING_DIR_NAME/${identity.id}-${idGenerator()}")
-            val total = transfer.audioBytes.coerceAtLeast(1L)
-            val stagedAudio = File(stagingDir, "audio.aac")
-            val stagedText = File(stagingDir, "source.md")
 
-            if (!valid()) throw CancellationException("Download invalidated before audio transfer")
-            api.downloadAudio(session.serverUrl, session.token, transfer.serverName, stagedAudio) { read ->
-                val pct = ((read * 100) / total).toInt().coerceIn(0, 100)
+            abstract suspend fun execute(): Result<T>
+
+            fun start(): Deferred<Result<T>> {
+                job.start()
+                return result
+            }
+
+            fun settle(cause: Throwable?) {
+                // A lazy child cancelled before dispatch never enters execute.
+                result.complete(outcome ?: Result.failure(cause ?: CancellationException("Transfer cancelled")))
+            }
+        }
+
+        private inner class Download(session: Session, identity: OrationIdentity) : Transfer<Unit>(session, identity) {
+            var pct = 0
+                private set
+
+            override suspend fun execute(): Result<Unit> {
+                fun valid(): Boolean = synchronized(coordinatorLock) {
+                    job.isActive && downloads[identity] === this@Download &&
+                        identity.id !in narrationFacts.value.deletingIds
+                }
+                var stagingDir: File? = null
+                var failureTitle = identity.id
+                return try {
+                    val prepared = publication.prepareDownload(identity)
+                    if (!valid()) throw CancellationException("Download invalidated during preparation")
+                    val transfer = when (prepared) {
+                        is DownloadPreparation.Ready -> prepared
+                        DownloadPreparation.AlreadyAvailable -> return Result.success(Unit)
+                        DownloadPreparation.NotServerEntry -> return Result.failure(IllegalArgumentException("not a server entry"))
+                        is DownloadPreparation.Rejected -> throw CancellationException("Download rejected: ${prepared.reason}")
+                        is DownloadPreparation.StorageFailure -> throw prepared.cause
+                    }
+                    failureTitle = transfer.title
+                    stagingDir = File(filesDir, "$STAGING_DIR_NAME/${identity.id}-${idGenerator()}")
+                    val total = transfer.audioBytes.coerceAtLeast(1L)
+                    val stagedAudio = File(stagingDir, "audio.aac")
+                    val stagedText = File(stagingDir, "source.md")
+
+                    if (!valid()) throw CancellationException("Download invalidated before audio transfer")
+                    api.downloadAudio(session.serverUrl, session.token, transfer.serverName, stagedAudio) { read ->
+                        val percent = ((read * 100) / total).toInt().coerceIn(0, 100)
+                        synchronized(coordinatorLock) {
+                            if (downloads[identity] === this@Download && job.isActive && pct != percent) {
+                                pct = percent
+                                publishLocked()
+                            }
+                        }
+                    }
+                    if (!valid()) throw CancellationException("Download invalidated before source transfer")
+                    val hasText = api.downloadText(session.serverUrl, session.token, transfer.serverName, stagedText)
+
+                    val result = publication.publishDownload(transfer.attempt, stagedAudio, stagedText.takeIf { hasText }, ::valid)
+                    when (result) {
+                        DownloadPublication.Published, DownloadPublication.AlreadyAvailable -> Result.success(Unit)
+                        is DownloadPublication.Rejected -> throw CancellationException("Download rejected: ${result.reason}")
+                        is DownloadPublication.StorageFailure -> throw result.cause
+                    }
+                } catch (t: Throwable) {
+                    if (t is UnauthorizedApiException) {
+                        expireSessionIfEpochMatches(session.epoch)
+                    } else if (t !is CancellationException) {
+                        runCatching { JobLog(db.joblog(), clock).log("error", failureTitle, identity.id, "download: $t") }
+                    }
+                    if (t is CancellationException) throw t
+                    Result.failure(t)
+                } finally {
+                    runCatching { stagingDir?.deleteRecursively() }
+                }
+            }
+        }
+
+        private inner class Upload(session: Session, private val oration: OrationEntity) :
+            Transfer<String>(session, OrationIdentity(oration.id, oration.createdAt)) {
+            private val slug = slugifyTitle(oration.title)
+            private val primaryName = "$slug.aac"
+            private val altName = "$slug-${oration.id.take(6)}.aac"
+            var pendingNames = setOf(primaryName, altName)
+                private set
+
+            override suspend fun execute(): Result<String> {
+                val audio = File(filesDir, "orations/${oration.id}/audio.aac")
+                if (!audio.exists()) {
+                    return Result.failure(IllegalArgumentException("no audio to upload"))
+                }
+                return try {
+                    val text = File(filesDir, "orations/${oration.id}/source.md").takeIf { it.exists() }
+                    val meta = JSONObject()
+                        .put("title", oration.title)
+                        .put("words", oration.words)
+                        .put("secs", oration.narratedMs / 1000)
+                        .put("voice", oration.voiceId)
+                        .put("duration_secs", audio.length() * 8 / 64_000)
+                        .toString()
+
+                    val finalName = try {
+                        api.upload(session.serverUrl, session.token, primaryName, audio, text, meta, ifNoneMatch = true)
+                        primaryName
+                    } catch (e: ApiException) {
+                        if (e.code != 409) throw e
+                        api.upload(session.serverUrl, session.token, altName, audio, text, meta, ifNoneMatch = false)
+                        altName
+                    }
+
+                    linkUploadedOration(session, oration, finalName)
+
+                    // The link is durable, but matching callers still join through the refresh.
+                    synchronized(coordinatorLock) {
+                        pendingNames = emptySet()
+                    }
+                    library.refreshServerMtimesBestEffort(session)
+                    Result.success("Uploaded as $finalName")
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    if (t is UnauthorizedApiException) {
+                        expireSessionIfEpochMatches(session.epoch)
+                    } else {
+                        runCatching { JobLog(db.joblog(), clock).log("error", oration.title, oration.id, "upload: $t") }
+                    }
+                    Result.failure(t)
+                }
+            }
+        }
+
+        private fun <K, E : Transfer<*>> reserveLocked(entries: MutableMap<K, E>, key: K, entry: E): E {
+            entries[key] = entry
+            publishLocked()
+            // Registration must precede cleanup because an already cancelled child calls back inline.
+            entry.job.invokeOnCompletion { cause ->
                 synchronized(coordinatorLock) {
-                    val entry = activeDownloads[identity]
-                    if (entry?.job === transferJob && transferJob.isActive && entry.pct != pct) {
-                        entry.pct = pct
-                        publishTransferStateLocked()
+                    if (entries[key] === entry) {
+                        entries.remove(key)
+                        publishLocked()
+                    }
+                }
+                entry.settle(cause)
+            }
+            return entry
+        }
+
+        suspend fun download(identity: OrationIdentity): Result<Unit> {
+            initDone.await()
+            val entry = synchronized(coordinatorLock) {
+                val session = currentSession
+                    ?: return Result.failure(IllegalStateException("Not connected"))
+                if (identity.id in narrationFacts.value.deletingIds) {
+                    return Result.failure(CancellationException("Oration is being deleted"))
+                }
+                downloads[identity]?.takeUnless { it.job.isCancelled }
+                    ?: reserveLocked(downloads, identity, Download(session, identity))
+            }
+            // Preparation can wait for rollback under the publication monitor.
+            return entry.start().await()
+        }
+
+        suspend fun upload(requested: OrationIdentity): Result<String> {
+            initDone.await()
+            val session = synchronized(coordinatorLock) { currentSession }
+                ?: return Result.failure(IllegalStateException("Not connected"))
+            val admission = try {
+                withContext(ioDispatcher) {
+                    // Order admission after any preceding upload's link commit.
+                    val reservation = db.runInTransaction<Result<Upload>> {
+                        val oration = db.orations().byId(requested.id)
+                        synchronized(coordinatorLock) { admitUploadLocked(session, requested, oration) }
+                    }
+                    // Start outside Room and the lock, before returning to the caller's context.
+                    reservation.map { it.start() }
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                return Result.failure(e)
+            }
+            return admission.getOrElse { return Result.failure(it) }.await()
+        }
+
+        private fun admitUploadLocked(
+            session: Session,
+            requested: OrationIdentity,
+            oration: OrationEntity?,
+        ): Result<Upload> {
+            val orationId = requested.id
+            if (currentSession !== session) {
+                return Result.failure(CancellationException("Sync session superseded"))
+            }
+            if (orationId in narrationFacts.value.deletingIds) {
+                return Result.failure(CancellationException("Oration is being deleted"))
+            }
+            if (oration == null || !requested.matches(oration)) {
+                return Result.failure(IllegalArgumentException("Oration missing or replaced"))
+            }
+            val existing = uploads[orationId]
+            if (existing != null) {
+                return if (existing.identity == requested) {
+                    Result.success(existing)
+                } else {
+                    Result.failure(IllegalStateException("Previous upload for this Oration ID is still finishing"))
+                }
+            }
+            if (!oration.isEligibleForUpload()) {
+                return Result.failure(IllegalArgumentException("Oration is not eligible for upload"))
+            }
+            return Result.success(reserveLocked(uploads, orationId, Upload(session, oration)))
+        }
+
+        fun pendingNames(session: Session): Set<String> = synchronized(coordinatorLock) {
+            uploads.values.filter { it.session === session }.flatMapTo(mutableSetOf()) { it.pendingNames }
+        }
+
+        fun resetLocked() {
+            downloads.clear()
+            uploads.clear()
+        }
+
+        fun cancelDeleted(deletingIds: Set<String>) {
+            if (deletingIds.isEmpty()) return
+            val jobsToCancel = synchronized(coordinatorLock) {
+                buildList {
+                    for ((identity, download) in downloads) {
+                        if (identity.id in deletingIds) add(download.job)
+                    }
+                    for (id in deletingIds) {
+                        uploads[id]?.job?.let { add(it) }
                     }
                 }
             }
-            if (!valid()) throw CancellationException("Download invalidated before source transfer")
-            val hasText = api.downloadText(session.serverUrl, session.token, transfer.serverName, stagedText)
-
-            val result = publication.publishDownload(transfer.attempt, stagedAudio, stagedText.takeIf { hasText }, ::valid)
-            when (result) {
-                DownloadPublication.Published, DownloadPublication.AlreadyAvailable -> Result.success(Unit)
-                is DownloadPublication.Rejected -> throw CancellationException("Download rejected: ${result.reason}")
-                is DownloadPublication.StorageFailure -> throw result.cause
-            }
-        } catch (t: Throwable) {
-            if (t is UnauthorizedApiException) {
-                expireSessionIfEpochMatches(session.epoch)
-            } else if (t !is CancellationException) {
-                runCatching { JobLog(db.joblog(), clock).log("error", failureTitle, identity.id, "download: $t") }
-            }
-            if (t is CancellationException) throw t
-            Result.failure(t)
-        } finally {
-            runCatching { stagingDir?.deleteRecursively() }
+            jobsToCancel.forEach { it.cancel(CancellationException("Oration deleted")) }
         }
-    }
 
-    private suspend fun runUpload(
-        session: Session,
-        oration: OrationEntity,
-        primaryName: String,
-        altName: String,
-    ): Result<String> {
-        val audio = File(filesDir, "orations/${oration.id}/audio.aac")
-        if (!audio.exists()) {
-            return Result.failure(IllegalArgumentException("no audio to upload"))
+        private fun publishLocked() {
+            val downloadsSnapshot = downloads.mapValues { it.value.pct }
+            val uploadsSnapshot = uploads.values.mapTo(mutableSetOf()) { it.identity }
+            _state.update { it.copy(activeDownloads = downloadsSnapshot, activeUploads = uploadsSnapshot) }
         }
-        return try {
-            val text = File(filesDir, "orations/${oration.id}/source.md").takeIf { it.exists() }
-            val meta = JSONObject()
-                .put("title", oration.title)
-                .put("words", oration.words)
-                .put("secs", oration.narratedMs / 1000)
-                .put("voice", oration.voiceId)
-                .put("duration_secs", audio.length() * 8 / 64_000)
-                .toString()
 
-            val finalName = try {
-                api.upload(session.serverUrl, session.token, primaryName, audio, text, meta, ifNoneMatch = true)
-                primaryName
-            } catch (e: ApiException) {
-                if (e.code != 409) throw e
-                api.upload(session.serverUrl, session.token, altName, audio, text, meta, ifNoneMatch = false)
-                altName
-            }
-
-            linkUploadedOration(session, oration, finalName)
-
-            // Mark candidate target names committed so follow-up refresh matches the updated row
-            // while keeping the upload in activeUploads until refresh finishes.
-            synchronized(coordinatorLock) {
-                activeUploads[oration.id]?.takeIf { it.epoch == session.epoch }?.localCommitted = true
-            }
-            library.refreshServerMtimesBestEffort(session)
-            Result.success("Uploaded as $finalName")
-        } catch (c: CancellationException) {
-            throw c
-        } catch (t: Throwable) {
-            if (t is UnauthorizedApiException) {
-                expireSessionIfEpochMatches(session.epoch)
-            } else {
-                runCatching { JobLog(db.joblog(), clock).log("error", oration.title, oration.id, "upload: $t") }
-            }
-            Result.failure(t)
-        }
-    }
-
-    private suspend fun linkUploadedOration(session: Session, oration: OrationEntity, name: String) {
-        val completedAt = clock()
-        commitForSession(session) {
-            if (oration.id in narrationFacts.value.deletingIds) {
-                throw CancellationException("Oration deleted during upload")
-            }
-            val linked = db.orations().linkUpload(oration.id, oration.createdAt, name, completedAt / 1000)
-            if (linked == 0) {
-                throw CancellationException("Oration missing, replaced, or already linked after upload")
-            }
-            JobLog(db.joblog()) { completedAt }.log("uploaded", oration.title, oration.id, name)
-            if (oration.id in narrationFacts.value.deletingIds) {
-                throw CancellationException("Oration deleted during upload")
+        private suspend fun linkUploadedOration(session: Session, oration: OrationEntity, name: String) {
+            val completedAt = clock()
+            commitForSession(session) {
+                if (oration.id in narrationFacts.value.deletingIds) {
+                    throw CancellationException("Oration deleted during upload")
+                }
+                val linked = db.orations().linkUpload(oration.id, oration.createdAt, name, completedAt / 1000)
+                if (linked == 0) {
+                    throw CancellationException("Oration missing, replaced, or already linked after upload")
+                }
+                JobLog(db.joblog()) { completedAt }.log("uploaded", oration.title, oration.id, name)
+                if (oration.id in narrationFacts.value.deletingIds) {
+                    throw CancellationException("Oration deleted during upload")
+                }
             }
         }
     }
@@ -904,8 +923,7 @@ internal class RealSyncCoordinator(
             currentSession = Session(epoch, connectionId, serverUrl, email, token, sJob, sScope)
             library.resetLocked()
             serverNarration.invalidateLocked()
-            activeDownloads.clear()
-            activeUploads.clear()
+            transfers.resetLocked()
             _state.value = SyncState(
                 initialized = true, accountEmail = email, serverUrl = serverUrl, connectionId = connectionId,
             )
@@ -921,8 +939,7 @@ internal class RealSyncCoordinator(
         currentSession = null
         library.resetLocked()
         serverNarration.invalidateLocked()
-        activeDownloads.clear()
-        activeUploads.clear()
+        transfers.resetLocked()
         _state.update { cur ->
             SyncState(
                 initialized = cur.initialized,
@@ -958,30 +975,9 @@ internal class RealSyncCoordinator(
         }
     }
 
-    private fun cancelTransfersForDeleted(deletingIds: Set<String>) {
-        if (deletingIds.isEmpty()) return
-        val jobsToCancel = synchronized(coordinatorLock) {
-            buildList {
-                for ((identity, download) in activeDownloads) {
-                    if (identity.id in deletingIds) add(download.job)
-                }
-                for (id in deletingIds) {
-                    activeUploads[id]?.job?.let { add(it) }
-                }
-            }
-        }
-        jobsToCancel.forEach { it.cancel(CancellationException("Oration deleted")) }
-    }
-
     private fun checkSessionActive(session: Session) {
         val active = synchronized(coordinatorLock) { currentSession?.epoch == session.epoch }
         if (!active) throw CancellationException("Sync session superseded")
-    }
-
-    private fun publishTransferStateLocked() {
-        val downloadsSnapshot = activeDownloads.mapValues { it.value.pct }
-        val uploadsSnapshot = activeUploads.values.mapTo(mutableSetOf()) { it.identity }
-        _state.update { it.copy(activeDownloads = downloadsSnapshot, activeUploads = uploadsSnapshot) }
     }
 
     private fun sweepAbandonedStaging() {
