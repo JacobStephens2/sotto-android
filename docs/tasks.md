@@ -21,7 +21,15 @@ release APKs, and does not publish a release that fails it (issue #46).
 Confirm delegates draft state and submission to the Oration draft (issue #50).
 Library reconciliation orders local writes with connection changes and
 binds title pushes and receipts to the saved Oration (issue #52).
-Updated 2026-12-22.
+Oration transfer owns shared downloads and uploads within a connection (issue #54).
+Updated 2026-12-29.
+
+## Oration transfer (issue #54)
+
+- [x] Share session work, progress, completion and cancellation across both directions
+- [x] Expose the connection's pending upload names to Library reconciliation
+- [x] Cover overlapping transfers, cancelled callers, pre-dispatch cancellation,
+      late progress across reconnect and deletion across creation times
 
 ## Library reconciliation (issue #52)
 

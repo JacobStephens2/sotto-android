@@ -1,5 +1,12 @@
 # _state.md - sotto-android session handoff
 
+2026-12-29: Issue #54 puts both Library transfer directions under the retained
+coordinator's private Oration transfer owner. It drops the exact reservation
+and publishes both snapshots before waking waiters. The mixed transfer test
+previously observed a completed download still marked active. Upload names
+become available to Library reconciliation after linking while matching
+callers continue to join through the refresh.
+
 2026-12-22: Issue #52 puts the retained pull, title reconciliation, and
 modification-time refresh inside Library reconciliation. Library and Account
 share one pull per connection. A named Server narration result waits for any

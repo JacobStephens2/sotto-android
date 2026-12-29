@@ -56,8 +56,8 @@ start with `app/`.
 | Drop-cap read-along text rendering | `shell/ui/DropCapText.kt` |
 | Non-exported in-app command routing | `shell/service/InAppNarrationService.kt` |
 | Library action sheet, upload and download entry, and progress by identity | `shell/ui/SottoActivity.kt`, `shell/sync/SyncCoordinator.kt` |
-| Download reservations, progress, and staging | `app/src/sync/kotlin/page/stephens/sotto/shell/sync/RealSyncCoordinator.kt` |
-| Upload admission, name reservation, and completion | `app/src/sync/kotlin/page/stephens/sotto/shell/sync/RealSyncCoordinator.kt`, `engine/store/Db.kt` |
+| Oration transfer admission, shared results, progress, staging and pending upload names | `OrationTransfers` in `app/src/sync/kotlin/page/stephens/sotto/shell/sync/RealSyncCoordinator.kt` |
+| Upload link and log commit | `linkUploadedOration` in `RealSyncCoordinator.kt`, `engine/store/Db.kt` |
 | Typed Lab requests and measurements | `engine/narrate/Diagnostics.kt`, `engine/narrate/DiagnosticExecution.kt`, `spike/MainActivity.kt` |
 
 For ownership changes, read [ADR-009](adr/ADR-009-retained-narration-ownership.md)
@@ -102,6 +102,12 @@ joining and distinct reservations across replacement, and
 Issue #50 puts the Oration draft behind Confirm. Start with `ConfirmCreationTest`
 for local publication, retry, and Back during a pending commit, and `SyncUiTest`
 for consent, repeated rendered actions, and request restoration and handoff.
+
+Issue #54 puts Oration transfer inside the retained sync coordinator. Start
+with `SyncCoordinatorTest` for concurrent uploads and downloads, waiter
+cancellation, reconnect and deletion. Follow `OrationTransfers` for shared
+work and the pending names that Library reconciliation reads. `SyncUiTest`
+covers the rendered Library actions and progress across recreation.
 
 ## Deliberately skipped
 

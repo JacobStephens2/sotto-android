@@ -94,7 +94,13 @@
     duplicate joining, idempotency, and account-replacement publication. Hold an
     old download across same-ID, same-filename replacement and assert independent
     progress and results, with only the replacement's bytes and downloaded log
-    committed. Also cover upload admission from current Room metadata, transfer
+    committed. Gate an Oration transfer in each direction. Cancel one waiter
+    per direction, finish the download first and check both progress snapshots
+    at settlement, remote request counts, final bytes, link and logs. Reconnect
+    with the same download identity and deliver the old callback and completion
+    while the new download is busy. Delete a reused ID with two downloads and
+    an upload in flight. Cancel a session before dispatch and check every waiter.
+    Also cover upload admission from current Room metadata, transfer
     sharing and reconciliation, identity-fenced linking, and bounded server
     narration polling edge cases. At the coordinator interface, hold dispatch,
     polling, account probes, and Library responses to check stale offer rejection,
