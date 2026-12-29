@@ -5,7 +5,9 @@ coordinator's private Oration transfer owner. It drops the exact reservation
 and publishes both snapshots before waking waiters. The mixed transfer test
 previously observed a completed download still marked active. Upload names
 become available to Library reconciliation after linking while matching
-callers continue to join through the refresh.
+callers continue to join through the refresh. A short deletion on a busy IO
+worker could leave an upload waiting forever. The coordinator now collects
+the deletion inline and cancels the matching jobs outside the sync lock.
 
 2026-12-22: Issue #52 puts the retained pull, title reconciliation, and
 modification-time refresh inside Library reconciliation. Library and Account

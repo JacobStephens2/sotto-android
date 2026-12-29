@@ -99,7 +99,9 @@
     at settlement, remote request counts, final bytes, link and logs. Reconnect
     with the same download identity and deliver the old callback and completion
     while the new download is busy. Delete a reused ID with two downloads and
-    an upload in flight. Cancel a session before dispatch and check every waiter.
+    an upload in flight. Finish a deletion on the only IO worker before queued
+    work can resume and check that the blocked upload settles. Cancel a session
+    before dispatch and check every waiter.
     Also cover upload admission from current Room metadata, transfer
     sharing and reconciliation, identity-fenced linking, and bounded server
     narration polling edge cases. At the coordinator interface, hold dispatch,

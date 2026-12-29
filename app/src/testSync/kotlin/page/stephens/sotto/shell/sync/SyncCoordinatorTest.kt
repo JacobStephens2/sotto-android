@@ -747,6 +747,41 @@ class SyncCoordinatorTest {
     }
 
     @Test
+    fun `deletion that finishes before the facts collector resumes cancels the upload`() = runBlocking {
+        val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val coord = buildCoordinator(ioDispatcher = worker)
+        try {
+            coord.connect("http://s", "a@example.com", "pw").getOrThrow()
+            val row = OrationEntity(
+                "essay", "Essay", "COMPLETE", "af_heart", 10, 1,
+                createdAt = 1, updatedAt = 1,
+            )
+            db.orations().insert(row)
+            val dir = File(filesDir, "orations/essay").apply { mkdirs() }
+            File(dir, "audio.aac").writeText("local")
+            val entered = CompletableDeferred<Unit>()
+            server.onUpload = {
+                entered.complete(Unit)
+                awaitCancellation()
+            }
+            withTimeout(10_000) {
+                val upload = async { coord.upload(row.id, row.createdAt) }
+                entered.await()
+                withContext(worker) {
+                    narrationFacts.value = NarrationFacts(deletingIds = setOf(row.id))
+                    publication.remove(row.id)
+                    narrationFacts.value = NarrationFacts()
+                }
+                assertTrue(upload.await().exceptionOrNull() is CancellationException)
+                assertTrue(coord.state.value.activeUploads.isEmpty())
+            }
+        } finally {
+            coord.shutdown().await()
+            worker.close()
+        }
+    }
+
+    @Test
     fun `session cancellation before dispatch settles shared download and upload waiters`() = runBlocking {
         val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         val coord = buildCoordinator(ioDispatcher = worker)

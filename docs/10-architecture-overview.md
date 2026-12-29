@@ -283,8 +283,10 @@ share sheet / file open / paste
   session child and publishes both active snapshots together. Work starts
   outside the lock and Room. Each caller waits independently. Completion
   removes only the owning entry and publishes progress before settling its
-  waiters, even when cancellation precedes dispatch. Deletion gathers jobs
-  for every creation time of that ID and cancels them outside the lock.
+  waiters, even when cancellation precedes dispatch. The coordinator observes
+  deletion on the facts publisher's thread so a busy IO queue cannot hide a
+  short deletion. It gathers all jobs for that ID across creation times under
+  the lock, then cancels them outside it.
   Reconnect, disconnect and matching expiry clear both reservations and
   snapshots with the session change, before the old session drains.
 - **Download admission** - the Library submits only the Oration's ID and
