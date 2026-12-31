@@ -27,6 +27,16 @@ develop branch ceremony for a solo project.
    `tools/check-manifest-permissions-test.sh` is the regression check.
 5. Assemble debug APK as a workflow artifact
 
+Both workflows fetch the sherpa-onnx AAR and the Kokoro model archive with
+`tools/fetch-third-party.sh`; the `third_party` directory is cached. That
+script records the SHA-256 of each artifact and verifies it on every run -
+after a fresh download and after a cache restore - then re-extracts the
+model from the verified archive. A mismatch fails the job and removes the
+bad file. `tools/fetch-third-party-test.sh` is the regression check and
+runs before the fetch in both workflows. `release.yml` pins every action
+to a commit SHA (the trailing comment names the version), so a moved or
+compromised action tag cannot change the code a release runs.
+
 `release.yml` on tag `v*`:
 1. Everything in ci.yml
 2. Assemble signed arm64 release APKs for both flavors (model assets included)

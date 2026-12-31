@@ -22,7 +22,20 @@ Confirm delegates draft state and submission to the Oration draft (issue #50).
 Library reconciliation orders local writes with connection changes and
 binds title pushes and receipts to the saved Oration (issue #52).
 Oration transfer owns shared downloads and uploads within a connection (issue #54).
-Updated 2026-12-29.
+The release workflow pins its actions to commit SHAs, and the third-party
+fetch verifies recorded SHA-256 digests after download and cache restore
+(issue #56).
+Updated 2026-12-30.
+
+## Pinned release actions and verified third-party digests (issue #56)
+
+- [x] Pin every release workflow action to a commit SHA, with the version
+      named in a trailing comment
+- [x] Record and verify SHA-256 digests for the sherpa-onnx AAR and the
+      Kokoro archive after download and after cache restore, re-extracting
+      the model from the verified archive
+- [x] Cover download and cache-restore digest mismatches in
+      `tools/fetch-third-party-test.sh`, run by both workflows before the fetch
 
 ## Oration transfer (issue #54)
 

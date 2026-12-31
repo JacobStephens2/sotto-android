@@ -1,5 +1,32 @@
 # _state.md - sotto-android session handoff
 
+2026-12-30: Issue #56 pins every `release.yml` action to a commit SHA
+(`actions/checkout` v4.4.0, `actions/setup-java` v4.9.1, `actions/cache`
+v4.3.0; the version stays in a trailing comment) and makes
+`tools/fetch-third-party.sh` record and verify SHA-256 digests for the
+sherpa-onnx AAR and the Kokoro int8 archive. Verification runs on every
+invocation, so it covers a fresh download and an `actions/cache` restore of
+`third_party` alike. The script re-extracts the model from the verified
+archive on every run, so a restored extracted directory cannot stage files
+the archive does not contain. A mismatch removes the bad file and fails, so
+a re-run downloads it again. The recorded digests agree across two routes:
+the GitHub release-asset `digest` fields for `k2-fsa/sherpa-onnx` and
+`sha256sum` over a fresh `gh release download` of both assets.
+
+Before the change, a sandbox run of the fetch script with tampered
+cache-restored files exited 0 and staged the tampered AAR and model. The
+new regression `tools/fetch-third-party-test.sh` failed first with
+`FAIL: fetch script does not record SHERPA_ONNX_AAR_SHA256`. It now covers
+download and cache-restore mismatches for both artifacts, staged output on
+a match, and a tampered extracted directory. Both workflows run it before
+the fetch. No schema, model, network, or text-pipeline change. No
+performance number is claimed.
+
+Final verification ran the real fetch against cache-restored upstream
+bytes, both shell regressions, and the CI Gradle command (lint and unit
+tests for both flavors, both debug APKs): 191 `local` and 257 `sync` JVM
+tests passed with zero failures, and both manifest guards passed.
+
 2026-12-29: Issue #54 puts both Library transfer directions under the retained
 coordinator's private Oration transfer owner. It drops the exact reservation
 and publishes both snapshots before waking waiters. The mixed transfer test
