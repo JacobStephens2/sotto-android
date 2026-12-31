@@ -33,8 +33,7 @@ def run(i):
     return s.run(["audio"], {"tokens": tokens[f"t{i}"][None], "style": tokens[f"s{i}"][None], "speed": np.ones(1, np.float32)})[0]
 
 
-if not profile:
-    run(6)
+run(6)
 wall, cpu = time.time(), time.process_time()
 audio = [run(i) for i in range(int(tokens["n"]))]
 wall, cpu = time.time() - wall, time.process_time() - cpu
@@ -55,7 +54,7 @@ if profile:
             by[e["args"]["op_name"]] += e["dur"]
             cnt[e["args"]["op_name"]] += 1
             names[e["name"][:-12]] += e["dur"]
-    tot = sum(by.values())
+    tot = sum(by.values())  # includes one short warm-up sentence
     print(f"  kernels {tot / 1e6 / sec:.3f} s per audio s")
     for k, v in by.most_common(18):
         print(f"  {k:28s} {v / tot * 100:5.1f}%  {v / 1e3 / sec:8.2f} ms per audio s  x{cnt[k]}")
