@@ -168,14 +168,19 @@ class Vocoder:
         return self.shapes[key]
 
     def transformed(self, B, W, ci, co):
-        """B @ W as [products, ci, co]: stored, or multiplied out on every call (cheap, and saves memory)."""
+        """The two halves of B @ W as [products / 2, ci, co]: stored, or multiplied out on every call.
+
+        Multiplying out costs a few per cent and saves the memory of the longer weights.
+        """
         g = self.gr
+        q, r = B.shape
+        W = W.transpose(2, 1, 0).reshape(r, -1)
         if self.expand:
-            return g.const((B @ g.value(W)).reshape(-1, ci, co), np.float32)
+            return [g.const((b @ W).reshape(-1, ci, co), np.float32) for b in (B[:q // 2], B[q // 2:])]
         if self.zero is None:  # keeps the runtime from folding the product into a constant at load
             self.zero = g.op("Mul", "speed", g.const([0], np.float32))
-        w = g.op("MatMul", g.op("Add", g.const(B, np.float32), self.zero), W)
-        return g.op("Reshape", w, g.ints(-1, ci, co))
+        w = g.op("MatMul", g.op("Add", g.const(B, np.float32), self.zero), g.weight(W))
+        return g.op("Split", g.op("Reshape", w, g.ints(-1, ci, co)), g.ints(q // 2, q // 2), n=2, axis=0)
 
     def conv(self, x, T, W, rate, d=1, left=None, pad=0.0, Tin=None):
         """x [Tin, C] -> [T, C'] with W [C', C, r], no bias.
@@ -192,11 +197,10 @@ class Vocoder:
         # the extra row carries pad, so the transform subtracts it exactly
         u, v = [g.op("MatMul", g.const(np.concatenate([A, -A.sum(1, keepdims=True)], 1), np.float32), g.op("Gather", x, i, axis=0))
                 for A, i in zip((Ae, Ao), at)]  # [k, q/2, d*ci]
-        W = g.weight(W.transpose(2, 1, 0).reshape(r, -1))
         h, p = q // 2, []
-        for kind, b in (("Add", B[:h]), ("Sub", B[h:])):
+        for kind, w in zip(("Add", "Sub"), self.transformed(B, W, ci, co)):
             x = g.op("Reshape", g.op("Transpose", g.op(kind, u, v), perm=[1, 0, 2]), g.ints(h, -1, ci))
-            p.append(g.op("MatMul", x, self.transformed(b, W, ci, co)))  # [q/2, k*d, co]
+            p.append(g.op("MatMul", x, w))  # [q/2, k*d, co]
         y = []
         for kind, Gm in (("Add", Ge), ("Sub", Go)):
             x = g.op("Transpose", g.op("Reshape", g.op(kind, *p), g.ints(h, -1, d * co)), perm=[1, 0, 2])
@@ -315,13 +319,29 @@ class Vocoder:
                 self.generic(n.name, 15 if "text_encoder" in n.name else 80 if doubled else 40)
 
 
+def halve(graph):
+    """Weights of 1024 values or more as fp16 with a Cast, which the runtime folds away while loading."""
+    first = []
+    for i, t in enumerate(graph.initializer):
+        if t.data_type == TP.FLOAT and np.prod(t.dims) >= 1024:
+            a = nh.to_array(t)
+            if np.abs(a).max() < 6e4:
+                name = t.name
+                graph.initializer[i].CopyFrom(nh.from_array(a.astype(np.float16), name + "_half"))
+                first.append(h.make_node("Cast", [name + "_half"], [name], name=name + "_widen", to=TP.FLOAT))
+    nodes = list(graph.node)
+    del graph.node[:]
+    graph.node.extend(first + nodes)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("src")
     p.add_argument("dst")
     p.add_argument("--seed", type=int, help="fix the noise, for comparisons")
     p.add_argument("--plain", action="store_true", help="only clean up (and seed)")
-    p.add_argument("--expand", action="store_true", help="store transformed weights: larger file and memory, about 3%% faster")
+    p.add_argument("--expand", action="store_true", help="store transformed weights: larger file and memory, about 1%% faster")
+    p.add_argument("--half", action="store_true", help="store weights in 16 bits, widened once at load: half the file")
     p.add_argument("--q8-bert", action="store_true", help="8-bit matrices in the text transformer")
     a = p.parse_args()
     g = Graph(onnx.load(a.src))
@@ -335,6 +355,8 @@ def main():
         if a.q8_bert:
             v.attention()
     g.finish()
+    if a.half:
+        halve(g.g)
     if g.contrib:
         g.m.opset_import.append(h.make_opsetid("com.microsoft", 1))
     onnx.save(g.m, a.dst)

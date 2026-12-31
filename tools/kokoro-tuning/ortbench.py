@@ -49,7 +49,8 @@ print(json.dumps({"model": os.path.basename(model), "threads": threads, "audio_s
                   "times_real_time": round(sec / wall, 2), "cpu_s_per_audio_s": round(cpu / sec, 3),
                   "peak_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
                   "loaded_mb": loaded, "end_mb": rss(),
-                  "load_s": round(load, 2), "file_mb": round(os.path.getsize(model) / 1e6), "ort": ort.__version__}), flush=True)
+                  "load_s": round(load, 2), "file_mb": round(os.path.getsize(model) / 1e6), "ort": ort.__version__,
+                  "bad_sentences": [i for i, a in enumerate(audio) if not np.isfinite(a).all()]}), flush=True)
 if len(args) > 3:
     np.savez(args[3], *audio)
 if profile:
