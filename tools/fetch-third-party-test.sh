@@ -265,12 +265,20 @@ grep -F -q 'tools/fetch-third-party.sh' "$ci" || fail "ci.yml no longer fetches 
 grep -F -q 'tools/fetch-third-party.sh' "$release" \
   || fail "release.yml no longer fetches third-party files"
 for workflow in "$ci" "$release"; do
-  regression_line=$(grep -n 'tools/fetch-third-party-test.sh' "$workflow" | head -1 | cut -d: -f1)
-  fetch_line=$(grep -n 'tools/fetch-third-party.sh' "$workflow" | head -1 | cut -d: -f1)
+  # Order the run steps, not every mention: the cache key also names the
+  # fetch script (hashFiles) and sits above both steps.
+  regression_line=$(grep -n -F 'run: tools/fetch-third-party-test.sh' "$workflow" | head -1 | cut -d: -f1)
+  fetch_line=$(grep -n -F 'run: tools/fetch-third-party.sh' "$workflow" | head -1 | cut -d: -f1)
   if [ -z "$regression_line" ] || [ -z "$fetch_line" ] \
     || [ "$regression_line" -ge "$fetch_line" ]; then
     fail "$workflow fetches third-party files before the digest regression"
   fi
+  # The cache key must track the recorded digests: a static key restores
+  # bytes cached before verification (or before an upstream asset was
+  # replaced) on every run, so the fetch fails forever instead of
+  # downloading the recorded bytes once under a fresh key.
+  grep -F -q "hashFiles('tools/fetch-third-party.sh')" "$workflow" \
+    || fail "$workflow does not key the third_party cache by the fetch script hash"
 done
 
 uses_count=0

@@ -33,9 +33,12 @@ script records the SHA-256 of each artifact and verifies it on every run -
 after a fresh download and after a cache restore - then re-extracts the
 model from the verified archive (the optional fp32 weights are verified
 the same way when present). A mismatch fails the job and removes the bad
-file; in CI it keeps failing until the `third_party` cache entry is
-deleted or its key is bumped, because an exact-key cache hit is never
-re-saved. `tools/fetch-third-party-test.sh` is the regression check and
+file. Both workflows key the `third_party` cache by the hash of
+`tools/fetch-third-party.sh`, so recording new digests in that script
+misses the old cache and downloads the recorded bytes once under a fresh
+key. A mismatch under the current key still fails until that cache entry
+is deleted, because an exact-key cache hit is never re-saved.
+`tools/fetch-third-party-test.sh` is the regression check and
 runs before the fetch in both workflows. `release.yml` pins every action
 to a commit SHA (the trailing comment names the version), so a moved or
 compromised action tag cannot change the code a release runs.

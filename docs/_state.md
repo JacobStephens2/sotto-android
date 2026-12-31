@@ -10,9 +10,12 @@ invocation, so it covers a fresh download and an `actions/cache` restore of
 way when present). The script re-extracts the model from the verified
 archive on every run, so a restored extracted directory cannot stage files
 the archive does not contain. A mismatch removes the bad file and fails;
-locally a re-run downloads it again, while in CI the exact-key cache
-restores the same bytes until the cache entry is deleted or the key is
-bumped. The AAR and int8 archive digests agree across two routes:
+locally a re-run downloads it again. Both workflows key the
+`third_party` cache by the hash of `tools/fetch-third-party.sh`, so the
+recorded digests miss any cache saved before them and download the
+recorded bytes once under a fresh key; a mismatch under the current key
+still needs that cache entry deleted. The AAR and int8 archive
+digests agree across two routes:
 the GitHub release-asset `digest` fields for `k2-fsa/sherpa-onnx` and
 `sha256sum` over a fresh `gh release download` of both assets. The fp32
 digest covers the extracted `model.onnx`, which has no asset `digest`
@@ -34,6 +37,16 @@ Final verification ran the real fetch against cache-restored upstream
 bytes, both shell regressions, and the CI Gradle command (lint and unit
 tests for both flavors, both debug APKs): 191 `local` and 257 `sync` JVM
 tests passed with zero failures, and both manifest guards passed.
+
+CI repair: the first pull-request run restored the static-key cache
+saved 2026-11-12, which still held the Kokoro int8 archive bytes from
+before the upstream `tts-models` asset update on 2026-12-26 (actual
+`72c34723...` against the recorded `986f8279...`), so verification
+correctly failed with no way to self-heal under that key. The recorded
+digest matches the current GitHub asset `digest` and a fresh
+`gh release download` byte for byte. The fix keys both workflows'
+`third_party` caches by `hashFiles('tools/fetch-third-party.sh')` and
+the regression now fails if either workflow drops that keying.
 
 2026-12-29: Issue #54 puts both Library transfer directions under the retained
 coordinator's private Oration transfer owner. It drops the exact reservation

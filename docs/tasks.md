@@ -36,6 +36,8 @@ Updated 2026-12-30.
       verified when present), re-extracting the model from the verified archive
 - [x] Cover download and cache-restore digest mismatches in
       `tools/fetch-third-party-test.sh`, run by both workflows before the fetch
+- [x] Key the `third_party` cache by the fetch script hash in both
+      workflows, so recorded-digest changes miss stale cached bytes
 
 ## Oration transfer (issue #54)
 

@@ -16,7 +16,7 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: third_party
-          key: thirdparty-sherpa1.13.2-kokoro-int8-v1_0
+          key: thirdparty-sherpa1.13.2-kokoro-int8-v1_0-${{ hashFiles('tools/fetch-third-party.sh') }}
       - name: Third-party digest regression
         run: tools/fetch-third-party-test.sh
       - name: Fetch and stage third-party
