@@ -1,0 +1,22 @@
+Sotto's one change to the makers' v0.10.2 source (c2d75f79), Apache-2.0 section 4(b) notice.
+
+ptts-ffi decodes audio on a second thread, which takes however many frames have queued. One
+call over several frames rounds differently from one call per frame, so the same seed gave
+different samples from run to run, at one thread as well as several. Resuming an oration must
+be byte-identical (constitution rule 8). SynthBuilder already has the makers' own switch for
+this, inline_decode; the C interface does not expose it, so it is turned on here.
+
+diff --git a/ptts-ffi/src/cpu.rs b/ptts-ffi/src/cpu.rs
+index 9684469..d2640de 100644
+--- a/ptts-ffi/src/cpu.rs
++++ b/ptts-ffi/src/cpu.rs
+@@ -53,6 +53,9 @@ impl Engine {
+         let mut builder = SynthBuilder::new(cfg, weights, Normalize::OFF)
+             .tokenizer_file(dir.join("tokenizer.json"))
+             .device(DeviceKind::Cpu)
++            // Sotto: decode on the sampling thread, so a seeded chunk repeats bit for bit at
++            // any thread count (see `SynthBuilder::inline_decode`).
++            .inline_decode(true)
+             .quant(quant);
+         for (name, path) in voices {
+             builder = builder.add_voice(name, path);

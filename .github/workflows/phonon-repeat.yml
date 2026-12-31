@@ -1,0 +1,41 @@
+name: phonon-repeat
+# Test branch only: does the same chunk repeat bit for bit on arm64, and at what speed?
+on:
+  push:
+    branches: [faster-engine-repeat]
+permissions:
+  contents: read
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkpoint and libraries (as makers ship, and with Sotto's patch)
+        run: |
+          T="$GITHUB_WORKSPACE/tools/phonon"; cd "$RUNNER_TEMP"
+          base=https://github.com/gradium-ai/xn-ptts
+          curl -fsSLO $base/releases/download/v0.10.2/phonon-31m-en-coreml.zip
+          echo "4019f3cda8e9922872243e5fdbcf33b359ff47f09b66050d7715f993450a4d14  phonon-31m-en-coreml.zip" | sha256sum -c -
+          unzip -q phonon-31m-en-coreml.zip
+          git clone -q --depth 1 --branch v0.10.2 $base src
+          [ "$(git -C src rev-parse HEAD)" = c2d75f79c0febf383d2c371cc0b326510c5c77df ]
+          python3 -m venv v && v/bin/pip -q install numpy
+          v/bin/python "$T/rebuild.py" phonon-31m-en ckpt | tail -1
+          cd src; rustc --version
+          export RUSTFLAGS="-C target-cpu=generic -C target-feature=+dotprod,+fp16"
+          cargo build --release --locked -p ptts-ffi -p ptts --features ptts/cli --example quantize --lib 2>&1 | tail -3
+          cp target/release/libptts_ffi.so ../stock.so
+          target/release/examples/quantize --quant q8_0 --force-bf16 ../ckpt/model.safetensors ../ckpt/model.q8.gguf | tail -1
+          sha256sum ../ckpt/model.safetensors ../ckpt/model.q8.gguf ../ckpt/config.json
+          git apply "$T/ptts-ffi-inline-decode.patch"
+          cargo build --release --locked -p ptts-ffi 2>&1 | tail -2
+          cp target/release/libptts_ffi.so ../inline.so; sha256sum ../*.so
+      - name: Measure
+        run: |
+          cd "$RUNNER_TEMP"; T="$GITHUB_WORKSPACE/tools/phonon"
+          for lib in stock inline; do for ct in "0 1" "0,1 2" "0-2 3" "0-3 4" "0-3 1" "0-3 2"; do set -- $ct
+            echo -n "$lib cores=$1 "; taskset -c $1 python3 $T/repeat.py ./$lib.so ckpt "$GITHUB_WORKSPACE/tools/engine-bench/page.txt" $2 || true
+          done; done
+          echo "patched again, in new processes:"
+          for t in 1 1 1 2 2 2 2 2 3 3 4 4; do echo -n "inline cores=0-3 "; python3 $T/repeat.py ./inline.so ckpt "$GITHUB_WORKSPACE/tools/engine-bench/page.txt" $t || true; done
