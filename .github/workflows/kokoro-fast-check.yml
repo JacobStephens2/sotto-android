@@ -1,0 +1,41 @@
+name: kokoro-fast-check
+# Repeatability, sound, speed and memory of the rewritten Kokoro on a real arm64 processor.
+# A guide only: numbers for docs/_state.md come from the phone (constitution rule 12).
+on:
+  push: { branches: [faster-engine-kokoro] }
+permissions: { contents: read }
+jobs:
+  build:
+    strategy: { matrix: { os: [ubuntu-latest, ubuntu-24.04-arm] }, fail-fast: false }
+    runs-on: "${{ matrix.os }}"
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Models
+        run: |
+          lscpu | grep -iE "model name|^cpu\(s\)"
+          mkdir -p "$RUNNER_TEMP/m" && cd "$RUNNER_TEMP/m"
+          base=https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models
+          for m in kokoro-int8-multi-lang-v1_0 kokoro-multi-lang-v1_0; do curl -fsSL $base/$m.tar.bz2 | tar xj & done; wait
+          sha256sum */model*.onnx
+      - name: Rewrite
+        run: |
+          python3 -m venv v && v/bin/pip -q install sherpa-onnx==1.13.2 onnx==1.24.0 numpy==2.6.0 mpmath==1.3.0
+          M="$RUNNER_TEMP/m"
+          v/bin/python tools/kokoro-fast/rewrite.py "$M/kokoro-multi-lang-v1_0/model.onnx" "$M/new.onnx"
+          sha256sum "$M/new.onnx"; ls -l "$M/new.onnx"
+          git fetch -q --depth 1 origin kokoro-tuning
+          mkdir old && git archive FETCH_HEAD tools/kokoro-tuning | tar x -C old
+          v/bin/python old/tools/kokoro-tuning/rewrite.py "$M/kokoro-multi-lang-v1_0/model.onnx" "$M/old.onnx" --half
+      - name: Measure
+        if: matrix.os == 'ubuntu-24.04-arm'
+        run: |
+          M="$RUNNER_TEMP/m"; D="$M/kokoro-multi-lang-v1_0"; I="$M/kokoro-int8-multi-lang-v1_0/model.int8.onnx"
+          c() { v/bin/python tools/kokoro-fast/check.py "$@" 2>/dev/null; }
+          T=tools/engine-bench/page.txt
+          for i in 1 2 3; do c repeat "$D" "$M/new.onnx" $T 4; done
+          for t in 1 2 3; do c repeat "$D" "$M/new.onnx" $T $t; done
+          for m in "$M/old.onnx" "$D/model.onnx" "$I"; do c repeat "$D" "$m" $T 4; done
+          for m in "$D/model.onnx" "$I"; do for i in 1 2; do c repeat "$D" "$m" $T 4 plain; done; done
+          c sound "$D" "$M/new.onnx" $T "$D/model.onnx"
+          c sound "$D" "$M/old.onnx" $T "$D/model.onnx"
