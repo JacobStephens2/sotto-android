@@ -8,7 +8,8 @@ data class ModelProfile(val threads: Int = 4, val measurement: Boolean = false)
 
 sealed interface DiagnosticRequest {
     data class Gate(val bundledText: String) : DiagnosticRequest
-    data class Measure(val text: String, val loops: Int = Int.MAX_VALUE, val minutes: Int = 0) : DiagnosticRequest
+    data class Measure(val text: String, val loops: Int = Int.MAX_VALUE, val minutes: Int = 0,
+        val voiceId: String = "lab_sid_0") : DiagnosticRequest
     data class Threads(val count: Int) : DiagnosticRequest
     data object Stop : DiagnosticRequest
     data object ResetGate : DiagnosticRequest
@@ -50,22 +51,24 @@ data class Measurement(
     val batteryEnd: Int,
     val thermal: String,
     val peakPssKb: Long,
-    val threads: Int,
+    val engine: EngineInfo,
     val reason: String,
 ) {
     val generateRtf: Double get() = audioSeconds / (generateMs / 1000.0)
     val wallRtf: Double get() = audioSeconds / wallSeconds
     val batteryPerHour: Double get() = (batteryStart - batteryEnd) / (wallSeconds / 3600.0)
+    val batteryPerAudioHour: Double get() = (batteryStart - batteryEnd) / (audioSeconds / 3600.0)
 
     fun summary(): String = """
         |== SPIKE-002 SUMMARY ($reason) ==
+        |engine=${engine.name}  threads=${engine.threads}  voice=${engine.voice}
         |chunks=$chunks  audio=%.0fs  synth=%.0fs  wall=%.0fs  suspended=%.0fs
         |RTF (synth basis) = %.2fx   RTF (wall basis) = %.2fx
-        |battery $batteryStart%% -> $batteryEnd%% (Δ${batteryStart - batteryEnd} over %.1f min => %.1f%%/hr)
+        |battery $batteryStart%% -> $batteryEnd%% (Δ${batteryStart - batteryEnd} over %.1f min)
+        |battery per hour of finished audio = %.1f%%   per hour of running = %.1f%%
         |thermal-final=$thermal  peakPSS=${peakPssKb / 1024}MB
-        |threads=$threads sid=0 abi=arm64-v8a
     """.trimMargin().format(audioSeconds, generateMs / 1000.0, wallSeconds, suspendedSeconds,
-        generateRtf, wallRtf, wallSeconds / 60.0, batteryPerHour)
+        generateRtf, wallRtf, wallSeconds / 60.0, batteryPerAudioHour, batteryPerHour)
 }
 
 class AttachedDiagnostics internal constructor(

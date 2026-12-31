@@ -18,6 +18,8 @@ jobs:
           key: thirdparty-sherpa1.13.2-kokoro-int8-v1_0-${{ hashFiles('tools/fetch-third-party.sh') }}
       - name: Third-party digest regression
         run: tools/fetch-third-party-test.sh
+      - name: Fast voices digest regression (ADR-012 test build)
+        run: tools/fetch-phonon-test.sh
       - name: Fetch and stage third-party (AAR + model)
         run: tools/fetch-third-party.sh
       - name: Lint + unit tests + assemble, both flavors (AboutScreenTest checks each manifest)

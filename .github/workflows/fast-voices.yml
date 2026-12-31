@@ -1,0 +1,133 @@
+name: fast-voices
+# The test build with the fast voices (ADR-012, proposed): an installable, debug-signed
+# `local` APK that sits beside the released app, once with int8 and once with
+# full-precision Kokoro. It publishes nothing; the APKs are artifacts of the run.
+on:
+  workflow_dispatch:
+  push:
+    branches: [faster-engine]
+    paths-ignore: ["docs/**", "**.md"]
+permissions:
+  contents: read
+concurrency:
+  group: fast-voices-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: actions/cache@v4
+        with:
+          # Files, not the directory ci.yml caches, so the two caches stay apart.
+          path: |
+            third_party/sherpa-onnx-1.13.2.aar
+            third_party/kokoro-int8-multi-lang-v1_0.tar.bz2
+            third_party/kokoro-multi-lang-v1_0/model.onnx
+          key: fast-thirdparty-${{ hashFiles('tools/fetch-third-party.sh') }}
+      - uses: actions/cache/restore@v4
+        id: phonon
+        with:
+          path: |
+            third_party/phonon/checkpoint
+            third_party/phonon/jniLibs
+            third_party/phonon/host-x86_64
+          key: phonon-${{ hashFiles('tools/fetch-phonon.sh', 'tools/phonon/**') }}
+      - name: One debug key for every run, so a newer test build installs over an older one
+        uses: actions/cache@v4
+        with: { path: ~/.android/debug.keystore, key: fast-debug-keystore-1 }
+      - run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Digest regressions
+        run: tools/fetch-third-party-test.sh && tools/fetch-phonon-test.sh
+      - name: Full-precision Kokoro archive (fetch-third-party.sh checks the weights)
+        run: |
+          [ -f third_party/kokoro-multi-lang-v1_0/model.onnx ] || {
+            mkdir -p third_party
+            gh release download tts-models -R k2-fsa/sherpa-onnx -p kokoro-multi-lang-v1_0.tar.bz2 -D "$RUNNER_TEMP"
+            tar xjf "$RUNNER_TEMP/kokoro-multi-lang-v1_0.tar.bz2" -C third_party kokoro-multi-lang-v1_0/model.onnx
+          }
+      - name: Fetch and stage Kokoro
+        run: tools/fetch-third-party.sh
+      - name: Build and stage Phonon
+        run: tools/fetch-phonon.sh --host
+      - name: Keep the Phonon build, whatever the steps below find
+        if: steps.phonon.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            third_party/phonon/checkpoint
+            third_party/phonon/jniLibs
+            third_party/phonon/host-x86_64
+          key: ${{ steps.phonon.outputs.cache-primary-key }}
+      - name: Lint, unit tests (with the real library), int8 APK
+        run: |
+          ./gradlew --no-daemon -Pphonon lintLocalDebug testLocalDebugUnitTest assembleLocalDebug \
+            compileLocalDebugAndroidTestKotlin -Proborazzi.record=false -Proborazzi.verify=true
+          mkdir -p dist && cp app/build/outputs/apk/local/debug/*.apk dist/
+      - name: Full-precision APK
+        run: ./gradlew --no-daemon -Pphonon -Pfp32 assembleLocalDebug && cp app/build/outputs/apk/local/debug/*.apk dist/
+      - name: The real library was tested, not skipped
+        run: |
+          grep -h '<testsuite ' app/build/test-results/testLocalDebugUnitTest/*PhononLibraryTest.xml | tee suite.txt
+          grep -q 'tests="3" skipped="0" failures="0" errors="0"' suite.txt
+      - name: Same permissions as the released local build, and both libraries inside
+        run: |
+          AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
+          for apk in dist/*.apk; do
+            id=$("$AAPT" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+            case "$id" in page.stephens.sotto.fast | page.stephens.sotto.fast.fp32) ;; *) echo "unexpected id $id"; exit 1 ;; esac
+            # AndroidX names its own permission after the application id.
+            "$AAPT" dump permissions "$apk" | sed "s/$id/page.stephens.sotto/" >permissions.txt
+            tools/check-manifest-permissions.sh local --dump permissions.txt
+            unzip -l "$apk" >contents.txt
+            for f in lib/arm64-v8a/libptts_ffi.so lib/arm64-v8a/libjnidispatch.so lib/arm64-v8a/libsherpa-onnx-jni.so \
+              assets/phonon/model.q8.gguf assets/phonon/VERSION assets/previews/ph_harper.mp3; do
+              grep -q " $f$" contents.txt || { echo "missing $f in $apk"; exit 1; }
+            done
+          done
+          (cd dist && ls -l && sha256sum *.apk | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with: { name: sotto-fast-int8, path: dist/*-fast-debug.apk, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: sotto-fast-fp32, path: dist/*-fast-fp32-debug.apk, if-no-files-found: error }
+      - name: Test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: fast-test-results, path: app/build/test-results }
+
+  # Constitution rule 8 on the phone's kind of processor: same chunk, same samples, also in
+  # a new process. The speeds it prints are a guide, not phone numbers (rule 12).
+  repeat:
+    needs: apk
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            third_party/phonon/checkpoint
+            third_party/phonon/jniLibs
+            third_party/phonon/host-x86_64
+          key: phonon-${{ hashFiles('tools/fetch-phonon.sh', 'tools/phonon/**') }}
+          fail-on-cache-miss: true
+      - run: tools/fetch-phonon.sh --host-only
+      - name: Repeat at each thread count
+        run: |
+          for threads in 1 2 4; do
+            for run in 1 2 3; do
+              python3 tools/phonon/repeat.py third_party/phonon/host-aarch64/libptts_ffi.so \
+                third_party/phonon/checkpoint tools/engine-bench/page.txt $threads | tee -a repeat.txt
+            done
+            [ "$(grep "threads=$threads " repeat.txt | grep -o 'digest=[0-9a-f]*' | sort -u | wc -l)" = 1 ]
+          done

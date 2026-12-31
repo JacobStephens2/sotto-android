@@ -32,6 +32,15 @@ both fonts; espeak-ng's GPL-3.0 is met by licensing the whole app GPL-3.0 with
 the source public (repo public 2026-10-15); release.yml embeds the
 `aapt dump permissions` proof; PRIVACY.md covers both builds.
 
+## [Fast voices] Only if ADR-012 is accepted
+
+- [ ] Confirm the licence of the Phonon voices (Gradium's catalog, separate from
+  the Apache-2.0 model) before any release carries them.
+- [ ] Decide whether a model with undocumented training data may ship. About
+  already says so in the test build; constitution rule 6 would need amending.
+- [ ] Pin the makers' own checkpoint file in place of the rebuilt one.
+- [ ] Ship the notices of the Rust crates linked into `libptts_ffi.so`.
+
 ## [Play] Only if a Play listing is pursued (post-1.0 decision)
 
 - [ ] Developer verification completed (legal name/address; the regime gating

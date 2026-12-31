@@ -42,10 +42,11 @@ internal class DiagnosticExecution(
         }
     }
 
-    fun measure(request: DiagnosticRequest.Measure, threads: Int, synth: Synthesizer,
+    fun measure(request: DiagnosticRequest.Measure, engine: EngineInfo, synth: Synthesizer,
         stopped: () -> Boolean, emit: (DiagnosticEvent) -> Unit, finish: (DiagnosticEvent) -> Unit) {
         val chunks = measurementChunks(request.text)
-        emit(DiagnosticEvent.Line("start: ${request.text.trim().split(Regex("\\s+")).size} words/loop, ${chunks.size} chunks"))
+        emit(DiagnosticEvent.Line("start: engine=${engine.name} threads=${engine.threads} voice=${engine.voice}, " +
+            "${request.text.trim().split(Regex("\\s+")).size} words/loop, ${chunks.size} chunks"))
         val battery0 = environment.batteryPct()
         val wall0 = environment.elapsedMs()
         val up0 = environment.uptimeMs()
@@ -60,7 +61,7 @@ internal class DiagnosticExecution(
             for (text in chunks) {
                 if (stopped() || (request.minutes > 0 && environment.elapsedMs() > deadline)) break@outer
                 val start = environment.elapsedMs()
-                val samples = synth.synthesize(text, "lab_sid_0")
+                val samples = synth.synthesize(text, request.voiceId)
                 val duration = environment.elapsedMs() - start
                 generateMs += duration
                 count++
@@ -82,7 +83,7 @@ internal class DiagnosticExecution(
         val wallSeconds = (environment.elapsedMs() - wall0) / 1000.0
         val measurement = Measurement(count, audioSeconds, generateMs, wallSeconds,
             wallSeconds - (environment.uptimeMs() - up0) / 1000.0,
-            battery0, environment.batteryPct(), environment.thermal(), peakPss, threads,
+            battery0, environment.batteryPct(), environment.thermal(), peakPss, engine,
             when {
                 stopped() -> "stopped/superseded"
                 request.minutes > 0 && environment.elapsedMs() >= deadline -> "deadline reached"

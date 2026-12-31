@@ -25,7 +25,19 @@ Oration transfer owns shared downloads and uploads within a connection (issue #5
 The release workflow pins its actions to commit SHAs, and the third-party
 fetch verifies recorded SHA-256 digests after download and cache restore
 (issue #56).
-Updated 2026-12-30.
+A separate test build can narrate with a second, faster engine (ADR-012, proposed).
+Updated 2026-12-31.
+
+## Fast voices test build (ADR-012, proposed)
+
+- [x] Phonon 31M behind the managed synthesizer seam, routed by voice id
+- [x] Bit-for-bit repeatable chunks on an arm64 runner at 1 to 4 threads
+- [x] Lab: engine switch, 1 to 4 threads, battery per hour of finished audio
+- [x] Test APKs beside the installed app, with int8 and full-precision Kokoro
+- [ ] 30-minute phone runs, recorded in _state.md Measurements
+- [ ] Listening comparison, and the owner's decision on ADR-012
+- [ ] If accepted: voice licence confirmed, makers' own checkpoint pinned, crate
+      notices shipped, constitution rule 6 amended
 
 ## Pinned release actions and verified third-party digests (issue #56)
 

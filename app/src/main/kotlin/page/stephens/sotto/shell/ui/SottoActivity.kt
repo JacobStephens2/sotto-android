@@ -79,6 +79,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import page.stephens.sotto.BuildConfig
 import page.stephens.sotto.engine.store.JobLog
 import page.stephens.sotto.engine.store.JobLogEntity
 import page.stephens.sotto.engine.store.OrationEntity
@@ -93,6 +94,7 @@ import page.stephens.sotto.shell.service.NarrationCoordinatorProvider
 import page.stephens.sotto.shell.sync.SyncCoordinatorProvider
 import page.stephens.sotto.shell.sync.SyncState
 import page.stephens.sotto.shell.sync.isEligibleForUpload
+import page.stephens.sotto.shell.synth.PhononVoices
 import java.io.File
 
 private sealed class Screen {
@@ -258,14 +260,20 @@ class SottoActivity : ComponentActivity() {
         val busy = state.busy
         val onServer = state.onServer
         // Calibrated rate: median of this device's completed orations, else the
-        // SPIKE-002 constant (the server's calibrated_rates logic, local).
-        val rate by produceState(0.30) {
+        // SPIKE-002 constant (the server's calibrated_rates logic, local). The fast
+        // voices have no phone measurement yet, so they get no constant.
+        val fast = state.voices.any { it.selected && PhononVoices.isPhonon(it.id) }
+        val rates by produceState(mapOf(false to 0.30)) {
             value = withContext(Dispatchers.IO) {
-                val r = db.orations().completedRates().sorted()
-                if (r.isEmpty()) 0.30 else r[r.size / 2]
+                listOf(false, true).mapNotNull { forFast ->
+                    val r = db.orations().completedRates(PhononVoices.PREFIX, matching = forFast).sorted()
+                    val median = r.getOrNull(r.size / 2) ?: if (forFast) null else 0.30
+                    median?.let { forFast to it }
+                }.toMap()
             }
         }
-        val estMin = (state.words * rate / 60).coerceAtLeast(1.0)
+        val estimate = rates[fast]?.let { "about ${"%.0f".format((state.words * it / 60).coerceAtLeast(1.0))} min to narrate" }
+            ?: "not timed on this phone yet"
 
         Scaffold(topBar = { TopAppBar(title = { Text("New oration") }) }) { pad ->
             Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState())) {
@@ -274,7 +282,7 @@ class SottoActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 Text("${state.words} words · " +
-                        if (onServer) "narrated on the server" else "about ${"%.0f".format(estMin)} min to narrate",
+                        if (onServer) "narrated on the server" else estimate,
                     style = MaterialTheme.typography.bodyMedium)
 
                 state.setServerNarration?.let { setServerNarration ->
@@ -836,7 +844,14 @@ class SottoActivity : ComponentActivity() {
                         "Sotto narrates documents on this device. The voice is " +
                         "synthetic, produced by Kokoro-82M - an openly licensed (Apache-2.0) " +
                         "model trained on documented public-domain and permissively licensed " +
-                        "audio. " + if (sync == null)
+                        "audio. " + (if (BuildConfig.PHONON)
+                            "The voices marked fast are the exception, in this test build only. " +
+                            "They are synthetic too, produced by Phonon 31M from Gradium, which " +
+                            "is published under Apache-2.0. Its makers do not document what " +
+                            "audio it was trained on, and the license of its voices is still " +
+                            "to be confirmed. They need a processor with ARMv8.2 dot product " +
+                            "and half-precision instructions; Sotto hides them on a phone " +
+                            "without. " else "") + if (sync == null)
                             "Nothing you share with Sotto leaves the phone: this build " +
                             "holds no INTERNET permission, which anyone can verify with " +
                             "`aapt dump permissions` on the APK.\n"

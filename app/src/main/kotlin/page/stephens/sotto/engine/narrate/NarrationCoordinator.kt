@@ -24,7 +24,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-interface ManagedSynthesizer : Synthesizer, AutoCloseable
+/** What speaks a voice id, for measurement logs. */
+data class EngineInfo(val name: String, val threads: Int, val voice: String)
+
+interface ManagedSynthesizer : Synthesizer, AutoCloseable {
+    /** Load whatever speaks [voiceId] now, rather than on its first chunk, and name it. */
+    fun prepare(voiceId: String): EngineInfo? = null
+}
 
 fun interface ManagedSynthesizerFactory {
     fun create(profile: ModelProfile): ManagedSynthesizer
@@ -348,7 +354,7 @@ class NarrationCoordinator(
             return
         }
         when (request) {
-            is DiagnosticRequest.Threads -> require(request.count in 2..4) { "Threads must be 2, 3, or 4" }
+            is DiagnosticRequest.Threads -> require(request.count in 1..4) { "Threads must be 1, 2, 3, or 4" }
             is DiagnosticRequest.Measure -> require(request.loops > 0 && request.minutes >= 0) { "Invalid measurement duration" }
             else -> Unit
         }
@@ -554,15 +560,22 @@ class NarrationCoordinator(
         val profile = ModelProfile(run.threads, run.request !is DiagnosticRequest.Gate)
         val started = diagnosticEnvironment.elapsedMs()
         val synth = modelFactory.create(profile).also { model = it; modelOwner = run.owner }
-        postDiagnostic(run, DiagnosticEvent.Line("model-load %.1fs (threads=${run.threads})"
-            .format((diagnosticEnvironment.elapsedMs() - started) / 1000.0)))
+        val info = when (val request = run.request) {
+            is DiagnosticRequest.Measure -> synth.prepare(request.voiceId)
+            is DiagnosticRequest.Gate -> synth.prepare(OrationNarration.GATE_VOICE)
+            else -> null
+        }
+        if (run.request !is DiagnosticRequest.Threads) {
+            postDiagnostic(run, DiagnosticEvent.Line("model-load %.1fs (engine=${info?.name ?: "unknown"} threads=${run.threads})"
+                .format((diagnosticEnvironment.elapsedMs() - started) / 1000.0)))
+        }
         val stopped = { run.stop.get() || !run.owner.valid.get() }
         if (stopped()) return
         val emit = { event: DiagnosticEvent -> postDiagnostic(run, event) }
         val finish = { event: DiagnosticEvent -> postDiagnostic(run, event, terminal = true) }
         when (val request = run.request) {
             is DiagnosticRequest.Gate -> execution.gate(request.bundledText, synth, stopped, emit, finish)
-            is DiagnosticRequest.Measure -> execution.measure(request, run.threads, synth, stopped, emit, finish)
+            is DiagnosticRequest.Measure -> execution.measure(request, info ?: EngineInfo("unknown", run.threads, request.voiceId), synth, stopped, emit, finish)
             is DiagnosticRequest.Threads -> postDiagnostic(run, DiagnosticEvent.Status("Threads: ${run.threads} configured"))
             else -> error("Not an execution request")
         }

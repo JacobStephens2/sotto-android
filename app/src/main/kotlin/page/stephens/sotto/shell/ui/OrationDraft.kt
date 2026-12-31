@@ -25,6 +25,7 @@ import page.stephens.sotto.shell.sync.ServerNarrationState
 import page.stephens.sotto.shell.sync.SyncConnectionId
 import page.stephens.sotto.shell.sync.SyncCoordinator
 import page.stephens.sotto.shell.sync.SyncState
+import page.stephens.sotto.shell.synth.PhononVoices
 
 @MainThread
 internal class OrationDraft private constructor(
@@ -291,7 +292,7 @@ internal class OrationDraft private constructor(
             return draft
         }
 
-        private val localVoices = listOf(
+        private val kokoroVoices = listOf(
             "af_heart" to "Heart · US female",
             "af_bella" to "Bella · US female",
             "af_nicole" to "Nicole · US female",
@@ -300,6 +301,8 @@ internal class OrationDraft private constructor(
             "bf_emma" to "Emma · UK female",
             "bm_george" to "George · UK male",
         )
+
+        private val localVoices = kokoroVoices + PhononVoices.offered.map { it.id to it.label }
 
         private val serverVoiceLabels = mapOf(
             "onyx" to "Onyx · deep", "alloy" to "Alloy · neutral", "nova" to "Nova · warm",

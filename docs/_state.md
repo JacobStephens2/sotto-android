@@ -1,5 +1,38 @@
 # _state.md - sotto-android session handoff
 
+2026-12-31: A second on-device engine, Gradium's Phonon 31M, can narrate beside
+Kokoro in a separate test build (`-Pphonon`, ADR-012, **proposed**). Ordinary builds
+and releases are unchanged: Kokoro only, and Kokoro stays the default voice in the
+test build too. `VoiceRouter` sends `ph_` voice ids to Phonon and the rest to
+Kokoro, loads each engine on first use, and frees both on close. The test build
+offers four voices marked fast (Harper, Zoey, Lottie, Hugh), hides them on a
+processor without ARMv8.2 dot product and half-precision instructions, and says in
+About that Phonon's training data is undocumented and its voices' licence is
+unconfirmed.
+
+The makers' library does not repeat: the same seeded chunk gave different samples
+on an arm64 runner and on x86-64, on one thread as well as several, because a second
+thread decodes however many frames have queued. A one-line patch turns on their own
+inline decoding, and then every chunk repeated bit for bit at 1 to 4 threads and
+across processes. Narration uses 2 threads and seeds each chunk from its text.
+Runner speeds are in ADR-012 as a guide. **Nothing has run on a phone yet**, so the
+Measurements table below has no Phonon row.
+
+The Lab now switches engine and 1 to 4 threads, remembers both, and its summary
+names the engine and gives battery per hour of finished audio and per hour of
+running. Phonon fixes its thread count per process: after changing it, tap Kill
+process and open the Lab again. Time estimates are calibrated per engine.
+
+`fast-voices.yml` builds two debug-signed APKs as run artifacts, int8 and
+full-precision Kokoro, with ids ending `.fast` and `.fast.fp32`. The checkpoint is
+rebuilt from the makers' Core ML bundle with stand-in time embedders, because that
+bundle is the only copy on a GitHub release. `PhononPipelineTest` compiles in CI but
+needs a device. No schema, network, permission, or text-pipeline change.
+
+Next, for the owner: run the 30-minute Lab test on Phonon at 2 threads and on
+Kokoro, record both in Measurements, compare the voices by ear, then accept or
+reject ADR-012 (its open items are in 32-compliance-checklist.md).
+
 2026-12-30: Issue #56 pins every `release.yml` action to a commit SHA
 (`actions/checkout` v4.4.0, `actions/setup-java` v4.9.1, `actions/cache`
 v4.3.0; the version stays in a trailing comment) and makes
@@ -863,6 +896,8 @@ precedent for int8 on-device.
 ## Next actions
 
 1. Complete the existing hardware acceptance, fp32, and release gates above.
+2. Phone measurements for ADR-012 (proposed): Phonon at 2 threads, Kokoro int8 and
+   fp32, 30 minutes each from the Lab.
 
 ## Open questions (mirror of tasks.md)
 

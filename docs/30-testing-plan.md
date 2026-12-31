@@ -147,6 +147,14 @@
   Recovery is once per process, not once per Android-owner attachment.
 - Synthesis runs with a tiny stub model in CI (real Kokoro is too heavy for
   emulator CI); real-model correctness is a device-matrix item.
+- Fast voices (`-Pphonon`, ADR-012, proposed): `PhononPipelineTest` narrates one
+  chunk repeatedly, across a reload, and asserts identical samples and AAC. It
+  needs a device or emulator, which CI does not have. CI instead runs
+  `PhononLibraryTest`, the app's own binding against the real library and
+  checkpoint on the runner's JVM, and `tools/phonon/repeat.py` on an arm64
+  runner, which compares samples between chunks and between processes at each
+  thread count. `VoiceRouterTest`, `PhononVoicesTest`, and `FastVoicePickerTest`
+  cover routing, processor detection, and the picker.
 
 **Ownership scope**: ordinary and diagnostic callers share the retained worker.
 `NarrationCoordinatorTest` covers contention in both arrival orders, waiting

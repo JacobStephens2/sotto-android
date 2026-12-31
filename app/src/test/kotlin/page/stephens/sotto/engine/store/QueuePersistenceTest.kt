@@ -119,6 +119,18 @@ class QueuePersistenceTest {
         assertEquals(777L, renamed.updatedAt)
     }
 
+    @Test
+    fun `each voice engine is calibrated on its own completed orations`() {
+        fun done(id: String, voice: String, ms: Long, status: String = "COMPLETE") =
+            db.orations().insert(row(id).copy(voiceId = voice, status = status, words = 100, narratedMs = ms))
+        done("slow-1", "af_heart", 30_000)
+        done("slow-2", "bm_george", 40_000)
+        done("fast-1", "ph_harper", 5_000)
+        done("fast-unfinished", "ph_hugh", 9_000, status = "STOPPED")
+        assertEquals(listOf(0.3, 0.4), db.orations().completedRates("ph_", matching = false).sorted())
+        assertEquals(listOf(0.05), db.orations().completedRates("ph_", matching = true))
+    }
+
     private fun open(): SottoDatabase =
         Room.databaseBuilder(context, SottoDatabase::class.java, name)
             .allowMainThreadQueries()

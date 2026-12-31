@@ -42,7 +42,7 @@ including queued callbacks from a matching writer that already drained. Media-ow
 replacement does not stop, recover, claim, or fail an attached Lab run.
 
 The model factory constructs and closes managed synthesizers inside the same
-execution lane. The ordinary profile remains four threads; Lab supports 2/3/4
+execution lane. The ordinary profile remains four threads; Lab supports 1 to 4
 threads, sid 0 for measurements, and the ordinary voice mapping for the gate.
 Profiles never coexist: the previous model closes before another is built.
 Diagnostics close their model before waiting ordinary work starts. Playback stays in

@@ -5,6 +5,7 @@ import android.os.BatteryManager
 import android.os.Debug
 import android.os.PowerManager
 import android.os.SystemClock
+import page.stephens.sotto.BuildConfig
 import page.stephens.sotto.engine.narrate.DiagnosticEnvironment
 import page.stephens.sotto.engine.narrate.ManagedSynthesizerFactory
 import page.stephens.sotto.engine.narrate.NarrationCoordinator
@@ -12,7 +13,9 @@ import page.stephens.sotto.engine.store.OrationPublication
 import page.stephens.sotto.engine.store.SottoDatabase
 import page.stephens.sotto.shell.playback.PlaybackPersistence
 import page.stephens.sotto.shell.synth.AdtsAacEncoder
+import page.stephens.sotto.shell.synth.PhononSynthesizer
 import page.stephens.sotto.shell.synth.SherpaSynthesizer
+import page.stephens.sotto.shell.synth.VoiceRouter
 import java.io.File
 
 internal object NarrationCoordinatorProvider {
@@ -31,8 +34,18 @@ internal object NarrationCoordinatorProvider {
             NarrationCoordinator(
                 SottoDatabase.open(app), File(app.filesDir, "orations"),
                 ManagedSynthesizerFactory { profile ->
-                    SherpaSynthesizer(app, numThreads = profile.threads,
-                        sidOf = if (profile.measurement) { _ -> 0 } else SherpaSynthesizer.DEFAULT_SIDS)
+                    VoiceRouter(
+                        openKokoro = {
+                            SherpaSynthesizer(app, numThreads = profile.threads,
+                                sidOf = if (profile.measurement) { _ -> 0 } else SherpaSynthesizer.DEFAULT_SIDS)
+                        },
+                        openPhonon = {
+                            check(BuildConfig.PHONON) { "This build does not carry the fast voices" }
+                            // A profile's threads are Kokoro's, unless the Lab measures Phonon.
+                            PhononSynthesizer(app,
+                                if (profile.measurement) profile.threads else PhononSynthesizer.THREADS)
+                        },
+                    )
                 },
                 encoderFactory = ::AdtsAacEncoder,
                 publication = publication(app),

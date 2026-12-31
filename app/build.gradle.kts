@@ -14,6 +14,12 @@ android {
     // coexisting app, so int8 and fp32 can be compared by ear on one phone.
     // Off by default, so CI and releases stay int8 and untouched.
     val fp32 = project.hasProperty("fp32")
+
+    // The fast voices (-Pphonon; ADR-012, proposed): Phonon 31M beside Kokoro, staged by
+    // tools/fetch-phonon.sh. Also a SEPARATE coexisting app, and off by default, so CI's
+    // main builds and releases carry Kokoro only until that decision is made.
+    val phonon = project.hasProperty("phonon")
+    val testSuffix = (if (phonon) ".fast" else "") + (if (fp32) ".fp32" else "")
     compileSdk = 35
 
     defaultConfig {
@@ -25,9 +31,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "MODEL_ASSET",
             if (fp32) "\"models/model.fp32.onnx\"" else "\"models/model.int8.onnx\"")
-        if (fp32) {
-            applicationIdSuffix = ".fp32"
-            versionNameSuffix = "-fp32"
+        buildConfigField("boolean", "PHONON", phonon.toString())
+        manifestPlaceholders["appLabel"] = "Sotto" +
+            (if (phonon) " Fast" else "") + (if (fp32) " fp32" else "")
+        if (testSuffix.isNotEmpty()) {
+            applicationIdSuffix = testSuffix
+            versionNameSuffix = testSuffix.replace('.', '-')
         }
     }
 
@@ -61,6 +70,10 @@ android {
     }
 
     sourceSets.getByName("main").assets.srcDir(if (fp32) "src/precision/fp32" else "src/precision/int8")
+    if (phonon) sourceSets.getByName("main") {
+        assets.srcDir("src/phonon/assets")
+        jniLibs.srcDir("src/phonon/jniLibs")
+    }
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
 
     applicationVariants.all {
@@ -76,7 +89,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     // The Kokoro model assets are large; don't let AAPT try to compress them.
-    androidResources { noCompress += listOf("onnx", "bin", "txt", "fst", "dict") }
+    androidResources { noCompress += listOf("onnx", "bin", "txt", "fst", "dict", "gguf", "safetensors") }
 
     // Roborazzi screenshot tests run on the JVM (Robolectric), so they need the
     // merged Android resources (fonts, colors) and record mode on. No emulator,
@@ -87,6 +100,9 @@ android {
             // Record goldens locally (default); CI runs with -Proborazzi.verify=true
             // -Proborazzi.record=false to compare against the committed set.
             all {
+                // PhononLibraryTest: the library fetch-phonon.sh --host builds, at the app's thread count.
+                it.systemProperty("jna.library.path", rootProject.file("third_party/phonon/host-x86_64").path)
+                it.environment("RAYON_NUM_THREADS", "2")
                 it.systemProperty("roborazzi.test.record",
                     (project.findProperty("roborazzi.record") ?: "true").toString())
                 it.systemProperty("roborazzi.test.verify",
@@ -109,6 +125,10 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
     add("syncImplementation", "androidx.security:security-crypto:1.1.0")
+    // JNA calls Phonon's C interface. Only a -Pphonon build ships it.
+    if (project.hasProperty("phonon")) implementation("net.java.dev.jna:jna:5.17.0@aar")
+    else compileOnly("net.java.dev.jna:jna:5.17.0")
+    testImplementation("net.java.dev.jna:jna:5.17.0")   // the jar also holds the desktop natives
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")

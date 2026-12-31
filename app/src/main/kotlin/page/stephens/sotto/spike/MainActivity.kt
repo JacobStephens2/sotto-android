@@ -26,6 +26,8 @@ import page.stephens.sotto.engine.narrate.DiagnosticRequest
 import page.stephens.sotto.engine.narrate.DiagnosticResult
 import page.stephens.sotto.shell.service.InAppNarrationService
 import page.stephens.sotto.shell.service.NarrationCoordinatorProvider
+import page.stephens.sotto.shell.synth.PhononSynthesizer
+import page.stephens.sotto.shell.synth.PhononVoices
 import java.io.File
 
 class MainActivity : Activity() {
@@ -35,12 +37,19 @@ class MainActivity : Activity() {
     private lateinit var btnThreads: Button
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var lab: AttachedDiagnostics? = null
-    private var threads = 4
+
+    // Phonon fixes its thread count for the life of the process, so the choices are saved:
+    // after "Kill process" the Lab opens again with the count that was asked for.
+    private val settings by lazy { getSharedPreferences("lab", MODE_PRIVATE) }
+    private var phonon = false
+    private var threads = KOKORO_THREADS
     private var lastAudio: DiagnosticEvent.Audio? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        phonon = PhononVoices.offered.isNotEmpty() && settings.getBoolean("phonon", false)
+        threads = savedThreads()
         status = TextView(this).apply { text = "Lab ready"; textSize = 15f; setPadding(24, 24, 24, 8) }
         log = TextView(this).apply { textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE; setPadding(24, 8, 24, 24); setTextIsSelectable(true) }
         scroll = ScrollView(this).apply { addView(log) }
@@ -49,13 +58,29 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             button
         }
-        val once = Button(this).apply { text = "Run once (~1.4k words)"; setOnClickListener { request(DiagnosticRequest.Measure(TEXT, loops = 1)) } }
-        val sustained = Button(this).apply { text = "Sustained 30 min (keep screen on!)"; setOnClickListener { request(DiagnosticRequest.Measure(TEXT, minutes = 30)) } }
+        val once = Button(this).apply { text = "Run once (~1.4k words)"; setOnClickListener { request(measure(loops = 1)) } }
+        val sustained = Button(this).apply { text = "Sustained 30 min (keep screen on!)"; setOnClickListener { request(measure(minutes = 30)) } }
         val stop = Button(this).apply { text = "Stop"; setOnClickListener { request(DiagnosticRequest.Stop) } }
         val play = Button(this).apply { text = "Play last chunk"; setOnClickListener { playLast() } }
         btnThreads = Button(this).apply {
-            text = "Threads: $threads (tap to change)"
-            setOnClickListener { request(DiagnosticRequest.Threads(when (threads) { 4 -> 2; 2 -> 3; else -> 4 })) }
+            text = threadsLabel()
+            setOnClickListener { request(DiagnosticRequest.Threads(if (threads > 1) threads - 1 else 4)) }
+        }
+        val engine = Button(this).apply {
+            text = engineLabel()
+            isEnabled = PhononVoices.offered.isNotEmpty()
+            setOnClickListener {
+                phonon = !phonon
+                settings.edit().putBoolean("phonon", phonon).apply()
+                text = engineLabel()
+                line(engineLabel())
+                request(DiagnosticRequest.Threads(savedThreads()))
+            }
+        }
+        val setup = LinearLayout(this).apply {
+            listOf(engine, btnThreads).forEach {
+                addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
         }
         val gate = Button(this).apply {
             text = "Phase 1 gate (resume; long-press resets)"
@@ -86,7 +111,8 @@ class MainActivity : Activity() {
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 0, 24, 0)
-            listOf(once, sustained, stop, play, btnThreads, gate, kill, playGate).forEach { addView(full(it)) }
+            addView(setup)
+            listOf(once, sustained, stop, play, gate, kill, playGate).forEach { addView(full(it)) }
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -130,9 +156,10 @@ class MainActivity : Activity() {
                 DiagnosticResult.Configured -> {
                     if (request is DiagnosticRequest.Threads) {
                         threads = request.count
-                        btnThreads.text = "Threads: $threads (tap to change)"
+                        settings.edit().putInt(threadsKey(), threads).apply()
+                        btnThreads.text = threadsLabel()
                     }
-                    "Threads: $threads configured"
+                    configured()
                 }
                 DiagnosticResult.Reset -> "gate reset"
                 DiagnosticResult.Detached -> "Lab is no longer attached"
@@ -142,6 +169,23 @@ class MainActivity : Activity() {
             status.text = message
             line(message)
         }
+    }
+
+    private fun measure(loops: Int = Int.MAX_VALUE, minutes: Int = 0) =
+        if (phonon) DiagnosticRequest.Measure(TEXT, loops, minutes, voiceId = PHONON_VOICE)
+        else DiagnosticRequest.Measure(TEXT, loops, minutes)
+
+    private fun engineLabel() = "Engine: ${if (phonon) "Phonon" else "Kokoro"}"
+    private fun threadsLabel() = "Threads: $threads"
+    private fun threadsKey() = if (phonon) "threads.phonon" else "threads.kokoro"
+    private fun savedThreads() =
+        settings.getInt(threadsKey(), if (phonon) PhononSynthesizer.THREADS else KOKORO_THREADS).coerceIn(1, 4)
+
+    private fun configured(): String {
+        val fixed = PhononSynthesizer.fixedThreads
+        return if (phonon && fixed != null && fixed != threads) {
+            "Phonon already runs with $fixed threads. Tap Kill process, then open the Lab again to use $threads."
+        } else "Threads: $threads configured"
     }
 
     private fun playLast() {
@@ -166,6 +210,9 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val KOKORO_THREADS = 4
+        private const val PHONON_VOICE = "ph_harper"
+
         private val TEXT = buildString {
             repeat(8) { i ->
                 append("Section $i. ")

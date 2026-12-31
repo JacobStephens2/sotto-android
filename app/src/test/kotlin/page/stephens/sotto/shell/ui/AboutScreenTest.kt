@@ -60,6 +60,14 @@ class AboutScreenTest {
     }
 
     @Test
+    fun `about describes the fast voices exactly when the build carries them`() {
+        val expected = if (BuildConfig.PHONON) 1 else 0
+        listOf("Phonon 31M", "do not document what audio it was trained on", "still to be confirmed").forEach {
+            compose.onAllNodesWithText(it, substring = true).assertCountEquals(expected)
+        }
+    }
+
+    @Test
     fun `about says narration happens on the device`() {
         shows("narrates documents on this device")
     }

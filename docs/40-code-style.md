@@ -18,7 +18,7 @@ app/src/main/kotlin/page/stephens/sotto/
     narrate/   NarrationCoordinator, NarrationEngine, synthesizer/encoder seams
     store/     Room entities/DAOs, file layout, job log
   shell/       Compose UI, NarrationService, MediaSession, manual process wiring
-    synth/     managed sherpa-onnx resource + MediaCodec adapter
+    synth/     voice router, managed sherpa-onnx and Phonon resources, MediaCodec adapter
     playback/  owner-scoped OrationPlayback, client OrationPlayer, Media3 output, position FIFO
     sync/      nullable process-wide SyncCoordinator + SyncCoordinatorProvider
 src/local/     local flavor wiring (`SyncFactory` returns null; no network)
@@ -36,7 +36,8 @@ src/testSync/  sync-flavor JVM suites (`SottoApiContractTest`,
   reverse. `engine` knows nothing about flavors.
 - The managed synthesizer factory constructs and closes a resource only inside
   the coordinator's execution lane. Tests use deterministic blocking adapters;
-  production uses sherpa-onnx with the existing four-thread ordinary profile.
+  production uses sherpa-onnx with the existing four-thread ordinary profile
+  (and Phonon for `ph_` voices in a `-Pphonon` test build).
   Keep encoder, progress, and audio-sink seams. Use real Room/files for
   ownership tests, not a generic storage or runner framework. Keep process-wide
   wiring manual and retain application dependencies only.
