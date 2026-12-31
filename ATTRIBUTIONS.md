@@ -19,3 +19,25 @@ Sotto is GPL-3.0 (see LICENSE) and stands on:
   *Sotto* wordmark. SIL Open Font License 1.1 (`licenses/OFL-MedievalSharp.txt`).
 
 The seven voice previews bundled in the app were synthesized with Kokoro-82M.
+
+## Only in the fast-voices test build (`-Pphonon`, ADR-012, proposed)
+
+Releases do not contain these.
+
+- **Phonon 31M** (Gradium) - the fast voices. The model is published under
+  Apache-2.0 (`licenses/Apache-2.0.txt`). Its makers do not document its training
+  data. The build carries a copy rebuilt from the Core ML bundle of their v0.10.2
+  release, with stand-in time embedders, and quantised to 8 bits (changed files, as
+  Apache-2.0 section 4(b) asks us to say).
+- **Phonon voices** Harper, Zoey, Lottie and Hugh (Gradium's voice catalog) - their
+  licence is separate from the model's and is **still to be confirmed**.
+- **xn-ptts** (Gradium) - the C library that runs Phonon, v0.10.2 with one change,
+  `tools/phonon/ptts-ffi-inline-decode.patch`; the Kotlin binding follows its
+  `PhononTTS.kt`. MIT OR Apache-2.0 (`licenses/MIT-xn-ptts.txt`,
+  `licenses/Apache-2.0.txt`). It links other Rust crates under MIT, Apache-2.0, BSD,
+  Zlib, Unicode-3.0 and similar permissive terms; their notices must be collected
+  before any release carries it.
+- **JNA** (Java Native Access) 5.17.0 - calls that library. LGPL-2.1-or-later OR
+  Apache-2.0; used under Apache-2.0.
+
+The four fast-voice previews were made with Phonon 31M.

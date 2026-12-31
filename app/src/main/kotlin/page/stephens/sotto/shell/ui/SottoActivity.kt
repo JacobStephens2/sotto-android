@@ -263,13 +263,16 @@ class SottoActivity : ComponentActivity() {
         // SPIKE-002 constant (the server's calibrated_rates logic, local). The fast
         // voices have no phone measurement yet, so they get no constant.
         val fast = state.voices.any { it.selected && PhononVoices.isPhonon(it.id) }
-        val rate by produceState(if (fast) null else 0.30, fast) {
+        val rates by produceState(mapOf(false to 0.30)) {
             value = withContext(Dispatchers.IO) {
-                val r = db.orations().completedRates(PhononVoices.PREFIX, matching = fast).sorted()
-                if (r.isEmpty()) { if (fast) null else 0.30 } else r[r.size / 2]
+                listOf(false, true).mapNotNull { forFast ->
+                    val r = db.orations().completedRates(PhononVoices.PREFIX, matching = forFast).sorted()
+                    val median = r.getOrNull(r.size / 2) ?: if (forFast) null else 0.30
+                    median?.let { forFast to it }
+                }.toMap()
             }
         }
-        val estimate = rate?.let { "about ${"%.0f".format((state.words * it / 60).coerceAtLeast(1.0))} min to narrate" }
+        val estimate = rates[fast]?.let { "about ${"%.0f".format((state.words * it / 60).coerceAtLeast(1.0))} min to narrate" }
             ?: "not timed on this phone yet"
 
         Scaffold(topBar = { TopAppBar(title = { Text("New oration") }) }) { pad ->

@@ -59,7 +59,7 @@ class PhononSynthesizer(context: Context, private val threads: Int = THREADS) : 
     }
 
     companion object {
-        /** Ordinary narration's thread count. Changing it changes the samples of a resumed chunk. */
+        /** Ordinary narration's thread count: a constant, as another count can give a chunk other samples. */
         const val THREADS = 2
         const val SAMPLE_RATE = 24_000
         private const val ASSETS = "phonon"
@@ -68,8 +68,8 @@ class PhononSynthesizer(context: Context, private val threads: Int = THREADS) : 
         @Volatile var fixedThreads: Int? = null
             private set
 
-        // Refuses rather than runs on: a chunk's samples depend on the thread count, so an
-        // oration must not resume at whatever count the Lab happened to start with.
+        // Refuses rather than runs on: an oration must not resume at whatever count the Lab
+        // happened to start with, because its samples could differ (ADR-012).
         @Synchronized
         private fun fixThreads(threads: Int) {
             val fixed = fixedThreads

@@ -49,6 +49,7 @@ start with `app/`.
 | Source/gate creation, download preparation and publication, final-file rollback, removal, and orphan cleanup | `engine/store/OrationPublication.kt` |
 | Audio append, truncate, and fsync | `engine/store/FileAudioSink.kt` |
 | Manual process-wide wiring and managed production model | `shell/service/NarrationCoordinatorProvider.kt` |
+| Which engine speaks a voice, and the fast voices (test build) | `shell/synth/VoiceRouter.kt`, `shell/synth/PhononSynthesizer.kt`, `tools/fetch-phonon.sh` |
 | Android media resources, attachment, and command delegation | `shell/service/NarrationService.kt` |
 | Client Oration player facade, Media3 transport/command adapters, and timeline | `shell/playback/OrationPlayer.kt` |
 | Oration playback selection, listen-now, catch-up, deletion, sleep, and close | `shell/playback/OrationPlayback.kt`, `shell/playback/SavedOrationPlayback.kt` |
