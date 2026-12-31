@@ -19,7 +19,7 @@ jobs:
           echo "4019f3cda8e9922872243e5fdbcf33b359ff47f09b66050d7715f993450a4d14  phonon-31m-en-coreml.zip" | sha256sum -c -
           unzip -q phonon-31m-en-coreml.zip
           git clone -q --depth 1 --branch v0.10.2 $base src
-          [ "$(git -C src rev-parse HEAD)" = c2d75f79c0febf383d2c371cc0b326510c5c77df ]
+          [ "$(git -C src rev-parse HEAD)" = 17250de1522f56e047f6ea9517011ab74c2481f8 ]
           python3 -m venv v && v/bin/pip -q install numpy
           v/bin/python "$T/rebuild.py" phonon-31m-en ckpt | tail -1
           cd src; rustc --version
