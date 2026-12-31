@@ -43,6 +43,16 @@ runs before the fetch in both workflows. `release.yml` pins every action
 to a commit SHA (the trailing comment names the version), so a moved or
 compromised action tag cannot change the code a release runs.
 
+`fast-voices.yml`, on pushes to `faster-engine` or by hand, makes the ADR-012 test
+build: `tools/fetch-phonon.sh` builds Phonon's library with the runner's NDK from
+a commit-pinned source and rebuilds the checkpoint, which must match a recorded
+digest (`tools/fetch-phonon-test.sh` is the regression). It runs lint, the unit
+tests, and the manifest guard, and uploads two debug-signed `local` APKs as run
+artifacts, with int8 and with full-precision Kokoro. Their application ids end in
+`.fast` and `.fast.fp32`, so they install beside the released app. The debug key is
+kept in the Actions cache so that a newer test build installs over an older one.
+It publishes nothing, and `release.yml` never passes `-Pphonon`.
+
 `release.yml` on tag `v*`:
 1. Everything in ci.yml
 2. Assemble signed arm64 release APKs for both flavors (model assets included)

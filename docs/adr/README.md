@@ -26,3 +26,4 @@ Index:
 - ADR-009: Retain narration ownership across ordinary commands and Android-owner teardown
 - ADR-010: Serialize Oration publication through one process owner
 - ADR-011: `sync` may ask the user's server to narrate an oration (OpenAI), opt-in per oration
+- ADR-012 (proposed): A second on-device engine, Phonon 31M, beside Kokoro, chosen by voice

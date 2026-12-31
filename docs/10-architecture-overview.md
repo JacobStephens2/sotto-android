@@ -90,13 +90,16 @@ share sheet / file open / paste
   Kotlin/JNI adapter with the existing four-thread ordinary profile; tests
   supply a deterministic blocking resource. Phonemization remains sherpa-onnx's
   bundled espeak-ng. A cached model belongs to its attachment/profile and is
-  closed only after its writer drains.
+  closed only after its writer drains. The shell's adapter is `VoiceRouter`,
+  which loads each engine on its first voice: Kokoro for every id, except that
+  `ph_` ids go to Phonon in a `-Pphonon` test build (ADR-012, proposed).
 - **NarrationEngine** - drives an oration: for each remaining chunk, synthesize,
   encode, append to the oration's audio file, persist progress (chunk index +
   byte offset) in Room, emit progress. Resume = truncate to last persisted byte
   offset and continue, exactly the server's run_job resume design.
 - **Estimator** - median seconds-per-word from completed orations on this
-  device; fallback constant until 2+ samples exist (server's `calibrated_rates`
+  device, separately for Kokoro and the fast voices (which show no estimate
+  before one is timed); fallback constant until 2+ samples exist (server's `calibrated_rates`
   logic).
 
 ### Shell
@@ -336,7 +339,10 @@ ordinary work untouched. Ordinary requests admitted during diagnostics persist
 in FIFO order and wait for the diagnostic to finish or cooperatively stop and
 drain. Thread reload and supersession fence old callbacks and wait for the
 previous writer and model. Ordinary narration keeps four threads; Lab selects
-2/3/4 threads with its original measurement sid 0 and gate voice mapping.
+1 to 4 threads with its original measurement sid 0 and gate voice mapping, and
+in a `-Pphonon` build which engine the measurement runs. Phonon fixes its thread
+count at its first load in a process, so another count needs a restart: the Lab
+saves the choice and says so, and ordinary narration refuses a different count.
 Thread changes still control an admitted diagnostic when ordinary work waits.
 Explicit Stop retains its terminal summary/verdict while fencing progress and
 audio; supersession, detach, and deletion fence terminal callbacks as well.
