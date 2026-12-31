@@ -51,6 +51,13 @@ is inside.
     tools/fetch-third-party.sh        # sherpa-onnx AAR + Kokoro int8 weights
     ./gradlew assembleLocalDebug
 
+A separate test build adds four faster voices from a second engine, Phonon 31M
+(ADR-012, proposed; not in any release). It installs beside Sotto as "Sotto Fast"
+and needs Rust and the Android NDK, so the `fast-voices` workflow normally makes it:
+
+    tools/fetch-phonon.sh             # Phonon library + checkpoint
+    ./gradlew assembleLocalDebug -Pphonon
+
 Docs live in `docs/` - start at `docs/README.md`; `docs/constitution.md` is
 the binding set of constraints, each with its enforcement named. The text
 pipeline's reference implementation is the server repo; `pipeline-vectors.json`
