@@ -15,7 +15,17 @@ fail() {
   exit 1
 }
 
-command -v sha256sum >/dev/null 2>&1 || fail "sha256sum not found"
+# Same tool choice as the fetch script, so the regression also runs on a
+# shasum-only host; the digests below still come from the fixture bytes.
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    fail "sha256sum or shasum not found"
+  fi
+}
 
 # Fixtures: fake upstream bytes with the layout the fetch script stages.
 fixtures=$tmp/fixtures
@@ -33,13 +43,21 @@ printf 'fake dict\n' >"$model_src/dict/README"
 tar cjf "$fixtures/kokoro-int8-multi-lang-v1_0.tar.bz2" \
   -C "$tmp/model-src" kokoro-int8-multi-lang-v1_0
 
-good_aar_sha=$(sha256sum "$fixtures/sherpa-onnx-1.13.2.aar" | awk '{print $1}')
-good_archive_sha=$(sha256sum "$fixtures/kokoro-int8-multi-lang-v1_0.tar.bz2" | awk '{print $1}')
+printf 'fake fp32 model\n' >"$tmp/fp32-model.onnx"
+
+good_aar_sha=$(sha256_of "$fixtures/sherpa-onnx-1.13.2.aar")
+good_archive_sha=$(sha256_of "$fixtures/kokoro-int8-multi-lang-v1_0.tar.bz2")
+good_fp32_sha=$(sha256_of "$tmp/fp32-model.onnx")
 
 bad_fixtures=$tmp/bad-fixtures
 mkdir -p "$bad_fixtures"
 printf 'tampered aar bytes\n' >"$bad_fixtures/sherpa-onnx-1.13.2.aar"
 cp "$fixtures/kokoro-int8-multi-lang-v1_0.tar.bz2" "$bad_fixtures/"
+
+bad_archive_fixtures=$tmp/bad-archive-fixtures
+mkdir -p "$bad_archive_fixtures"
+cp "$fixtures/sherpa-onnx-1.13.2.aar" "$bad_archive_fixtures/"
+printf 'tampered archive bytes\n' >"$bad_archive_fixtures/kokoro-int8-multi-lang-v1_0.tar.bz2"
 
 # gh stub: serves fixture bytes for `gh release download` and logs each call,
 # so a cache-restore case can prove no download happened.
@@ -65,15 +83,18 @@ make_sandbox() {
   local dir=$1
   mkdir -p "$dir/tools" "$dir/third_party"
   cp "$fetch" "$dir/tools/fetch-third-party.sh"
+  sed -e "s/^SHERPA_ONNX_AAR_SHA256=.*/SHERPA_ONNX_AAR_SHA256=$good_aar_sha/" \
+    -e "s/^KOKORO_INT8_ARCHIVE_SHA256=.*/KOKORO_INT8_ARCHIVE_SHA256=$good_archive_sha/" \
+    -e "s/^KOKORO_FP32_MODEL_SHA256=.*/KOKORO_FP32_MODEL_SHA256=$good_fp32_sha/" \
+    "$dir/tools/fetch-third-party.sh" >"$dir/tools/fetch-third-party.sh.tmp"
+  mv "$dir/tools/fetch-third-party.sh.tmp" "$dir/tools/fetch-third-party.sh"
   chmod +x "$dir/tools/fetch-third-party.sh"
-  sed -i "s/^SHERPA_ONNX_AAR_SHA256=.*/SHERPA_ONNX_AAR_SHA256=$good_aar_sha/" \
-    "$dir/tools/fetch-third-party.sh"
-  sed -i "s/^KOKORO_INT8_ARCHIVE_SHA256=.*/KOKORO_INT8_ARCHIVE_SHA256=$good_archive_sha/" \
-    "$dir/tools/fetch-third-party.sh"
   grep -F -q "SHERPA_ONNX_AAR_SHA256=$good_aar_sha" "$dir/tools/fetch-third-party.sh" \
     || fail "fetch script does not record SHERPA_ONNX_AAR_SHA256"
   grep -F -q "KOKORO_INT8_ARCHIVE_SHA256=$good_archive_sha" "$dir/tools/fetch-third-party.sh" \
     || fail "fetch script does not record KOKORO_INT8_ARCHIVE_SHA256"
+  grep -F -q "KOKORO_FP32_MODEL_SHA256=$good_fp32_sha" "$dir/tools/fetch-third-party.sh" \
+    || fail "fetch script does not record KOKORO_FP32_MODEL_SHA256"
   : >"$dir/gh.log"
 }
 
@@ -118,6 +139,15 @@ expect_fetch_fail "$case_dir" "$bad_fixtures" "sherpa-onnx-1.13.2.aar"
 [ ! -f "$case_dir/app/libs/sherpa-onnx-1.13.2.aar" ] \
   || fail "mismatched download was staged into app/libs"
 [ ! -f "$case_dir/third_party/sherpa-onnx-1.13.2.aar" ] \
+  || fail "mismatched download was left in third_party"
+
+# The same holds for a downloaded model archive.
+case_dir=$tmp/download-mismatch-archive
+make_sandbox "$case_dir"
+expect_fetch_fail "$case_dir" "$bad_archive_fixtures" "kokoro-int8-multi-lang-v1_0.tar.bz2"
+[ ! -f "$case_dir/app/src/precision/int8/models/model.int8.onnx" ] \
+  || fail "model was staged from a mismatched download"
+[ ! -f "$case_dir/third_party/kokoro-int8-multi-lang-v1_0.tar.bz2" ] \
   || fail "mismatched download was left in third_party"
 
 # A cache-restored AAR is verified even though no download happens.
@@ -170,6 +200,28 @@ if grep -F -q 'tampered model' "$case_dir/app/src/precision/int8/models/model.in
   fail "tampered extracted model was staged"
 fi
 
+# The optional fp32 weights are verified too when present, and a tampered
+# cache-restored copy fails instead of being staged.
+case_dir=$tmp/cache-fp32-ok
+make_sandbox "$case_dir"
+cp "$fixtures/sherpa-onnx-1.13.2.aar" "$case_dir/third_party/"
+cp "$fixtures/kokoro-int8-multi-lang-v1_0.tar.bz2" "$case_dir/third_party/"
+mkdir -p "$case_dir/third_party/kokoro-multi-lang-v1_0"
+cp "$tmp/fp32-model.onnx" "$case_dir/third_party/kokoro-multi-lang-v1_0/model.onnx"
+expect_fetch_pass "$case_dir" "$fixtures"
+grep -F -q 'fake fp32 model' "$case_dir/app/src/precision/fp32/models/model.fp32.onnx" \
+  || fail "verified fp32 model was not staged"
+
+case_dir=$tmp/cache-fp32-mismatch
+make_sandbox "$case_dir"
+cp "$fixtures/sherpa-onnx-1.13.2.aar" "$case_dir/third_party/"
+cp "$fixtures/kokoro-int8-multi-lang-v1_0.tar.bz2" "$case_dir/third_party/"
+mkdir -p "$case_dir/third_party/kokoro-multi-lang-v1_0"
+printf 'tampered fp32 model\n' >"$case_dir/third_party/kokoro-multi-lang-v1_0/model.onnx"
+expect_fetch_fail "$case_dir" "$fixtures" "kokoro-multi-lang-v1_0/model.onnx"
+[ ! -f "$case_dir/app/src/precision/fp32/models/model.fp32.onnx" ] \
+  || fail "tampered fp32 model was staged"
+
 # The shipped script records one 64-hex digest per artifact, the release
 # workflow pins every action to a commit SHA, and both workflows run this
 # regression before fetching.
@@ -177,6 +229,8 @@ grep -E -q '^SHERPA_ONNX_AAR_SHA256=[0-9a-f]{64}$' "$fetch" \
   || fail "fetch script does not record a SHA-256 for the sherpa-onnx AAR"
 grep -E -q '^KOKORO_INT8_ARCHIVE_SHA256=[0-9a-f]{64}$' "$fetch" \
   || fail "fetch script does not record a SHA-256 for the Kokoro archive"
+grep -E -q '^KOKORO_FP32_MODEL_SHA256=[0-9a-f]{64}$' "$fetch" \
+  || fail "fetch script does not record a SHA-256 for the fp32 model"
 
 ci=$root/.github/workflows/ci.yml
 release=$root/.github/workflows/release.yml
@@ -187,6 +241,14 @@ grep -F -q 'tools/fetch-third-party-test.sh' "$release" \
 grep -F -q 'tools/fetch-third-party.sh' "$ci" || fail "ci.yml no longer fetches third-party files"
 grep -F -q 'tools/fetch-third-party.sh' "$release" \
   || fail "release.yml no longer fetches third-party files"
+for workflow in "$ci" "$release"; do
+  regression_line=$(grep -n 'tools/fetch-third-party-test.sh' "$workflow" | head -1 | cut -d: -f1)
+  fetch_line=$(grep -n 'tools/fetch-third-party.sh' "$workflow" | head -1 | cut -d: -f1)
+  if [ -z "$regression_line" ] || [ -z "$fetch_line" ] \
+    || [ "$regression_line" -ge "$fetch_line" ]; then
+    fail "$workflow fetches third-party files before the digest regression"
+  fi
+done
 
 uses_count=0
 while IFS= read -r line; do

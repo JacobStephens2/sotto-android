@@ -32,8 +32,8 @@ Updated 2026-12-30.
 - [x] Pin every release workflow action to a commit SHA, with the version
       named in a trailing comment
 - [x] Record and verify SHA-256 digests for the sherpa-onnx AAR and the
-      Kokoro archive after download and after cache restore, re-extracting
-      the model from the verified archive
+      Kokoro archive after download and after cache restore (fp32 weights
+      verified when present), re-extracting the model from the verified archive
 - [x] Cover download and cache-restore digest mismatches in
       `tools/fetch-third-party-test.sh`, run by both workflows before the fetch
 

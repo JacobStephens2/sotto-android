@@ -6,10 +6,13 @@ v4.3.0; the version stays in a trailing comment) and makes
 `tools/fetch-third-party.sh` record and verify SHA-256 digests for the
 sherpa-onnx AAR and the Kokoro int8 archive. Verification runs on every
 invocation, so it covers a fresh download and an `actions/cache` restore of
-`third_party` alike. The script re-extracts the model from the verified
+`third_party` alike (the optional fp32 weights file is verified the same
+way when present). The script re-extracts the model from the verified
 archive on every run, so a restored extracted directory cannot stage files
-the archive does not contain. A mismatch removes the bad file and fails, so
-a re-run downloads it again. The recorded digests agree across two routes:
+the archive does not contain. A mismatch removes the bad file and fails;
+locally a re-run downloads it again, while in CI the exact-key cache
+restores the same bytes until the cache entry is deleted or the key is
+bumped. The recorded digests agree across two routes:
 the GitHub release-asset `digest` fields for `k2-fsa/sherpa-onnx` and
 `sha256sum` over a fresh `gh release download` of both assets.
 
