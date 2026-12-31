@@ -12,16 +12,21 @@ archive on every run, so a restored extracted directory cannot stage files
 the archive does not contain. A mismatch removes the bad file and fails;
 locally a re-run downloads it again, while in CI the exact-key cache
 restores the same bytes until the cache entry is deleted or the key is
-bumped. The recorded digests agree across two routes:
+bumped. The AAR and int8 archive digests agree across two routes:
 the GitHub release-asset `digest` fields for `k2-fsa/sherpa-onnx` and
-`sha256sum` over a fresh `gh release download` of both assets.
+`sha256sum` over a fresh `gh release download` of both assets. The fp32
+digest covers the extracted `model.onnx`, which has no asset `digest`
+field; it was computed from that file as extracted from the
+`kokoro-multi-lang-v1_0` archive, whose own SHA-256 matches its GitHub
+asset `digest` by the same two routes.
 
 Before the change, a sandbox run of the fetch script with tampered
 cache-restored files exited 0 and staged the tampered AAR and model. The
 new regression `tools/fetch-third-party-test.sh` failed first with
 `FAIL: fetch script does not record SHERPA_ONNX_AAR_SHA256`. It now covers
-download and cache-restore mismatches for both artifacts, staged output on
-a match, and a tampered extracted directory. Both workflows run it before
+download and cache-restore mismatches for both downloaded artifacts and
+for the fp32 weights when present, staged output on a match, and a
+tampered extracted directory. Both workflows run it before
 the fetch. No schema, model, network, or text-pipeline change. No
 performance number is claimed.
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Regression for third-party digest verification. The expected digests are
-# computed here from the fixture bytes with sha256sum and written into a
-# sandbox copy of the fetch script, never read back from the script's own
-# constants, so a verify step that compares a file to itself cannot pass.
+# computed here from the fixture bytes with sha256sum or shasum and written
+# into a sandbox copy of the fetch script, never read back from the script's
+# own constants, so a verify step that compares a file to itself cannot pass.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -221,6 +221,29 @@ printf 'tampered fp32 model\n' >"$case_dir/third_party/kokoro-multi-lang-v1_0/mo
 expect_fetch_fail "$case_dir" "$fixtures" "kokoro-multi-lang-v1_0/model.onnx"
 [ ! -f "$case_dir/app/src/precision/fp32/models/model.fp32.onnx" ] \
   || fail "tampered fp32 model was staged"
+
+# CI has sha256sum, so force the shasum branch once or it could break
+# unseen. The restricted PATH holds every external command the fetch
+# script and the gh stub call, minus sha256sum.
+if command -v shasum >/dev/null 2>&1; then
+  case_dir=$tmp/shasum-download-ok
+  make_sandbox "$case_dir"
+  shasum_bin=$tmp/shasum-bin
+  mkdir -p "$shasum_bin"
+  for tool in awk bash bzip2 cp dirname mkdir rm tar shasum; do
+    tool_path=$(command -v "$tool") || fail "forced-shasum case needs $tool"
+    ln -s "$tool_path" "$shasum_bin/$tool"
+  done
+  if ! GH_STUB_LOG="$case_dir/gh.log" GH_STUB_FIXTURES="$fixtures" \
+    PATH="$tmp/bin:$shasum_bin" "$case_dir/tools/fetch-third-party.sh" \
+    >"$case_dir/out" 2>"$case_dir/err"; then
+    printf 'expected pass through the shasum branch\n' >&2
+    cat "$case_dir/err" >&2
+    exit 1
+  fi
+  grep -F -q 'fake int8 model' "$case_dir/app/src/precision/int8/models/model.int8.onnx" \
+    || fail "shasum-branch run did not stage the int8 model"
+fi
 
 # The shipped script records one 64-hex digest per artifact, the release
 # workflow pins every action to a commit SHA, and both workflows run this
