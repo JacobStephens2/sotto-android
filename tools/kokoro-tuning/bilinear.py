@@ -1,90 +1,133 @@
 """Short fast algorithms for FIR filters: y = G @ ((A @ x) * (B @ w)).
 
-y[j] = sum_i w[i] x[j + i] for j < m, i < r, from N = m + r - 1 inputs.
-Transposed Toom-Cook: polynomial products evaluated at real points and at complex
-pairs on the unit circle (three real products each), which keeps rounding error small.
+y[j] = sum_i w[i] x[j + i] for j < m, i < r, from n = m + r - 1 inputs with q products.
+Transposed Toom-Cook: polynomial products evaluated at a few real points (one product each) and
+at complex pairs on the unit circle (three real products each), which keeps rounding error small.
+Points come in pairs z, -z, so A and G split into even and odd halves:
+  u = Ae @ x[0::2], v = Ao @ x[1::2], products of u + v and u - v,
+  y[0::2] = Ge @ (p + p'), y[1::2] = Go @ (p - p').
 """
 import functools
 
 import numpy as np
 
 
-def make(m, r, real, angles):
-    """real: finite real points; one more at infinity is implied. angles: complex pairs."""
-    n = m + r - 1
-    if len(real) + 1 + 2 * len(angles) != n:
-        raise ValueError("wrong number of points")
+def _evaluate(k, real, angles):
+    rows = [np.power(float(p), np.arange(k)) for p in real]
+    for t in angles:
+        z = np.exp(1j * t * np.arange(k))
+        rows += [z.real, z.imag]
+    return np.array(rows)
 
-    def ev(k):
-        rows = [np.power(float(p), np.arange(k)) for p in real]
-        rows.append(np.eye(k)[-1])
-        for t in angles:
-            z = np.exp(1j * t * np.arange(k))
-            rows += [z.real, z.imag]
-        return np.array(rows)
 
-    # E, F evaluate the two factors in products form, R recombines products into evaluations of g*h
-    q = len(real) + 1
-    np_ = q + 3 * len(angles)
-    S, R = np.zeros((np_, n)), np.zeros((n, np_))
-    S[:q, :q] = R[:q, :q] = np.eye(q)
-    for i in range(len(angles)):
-        a, b, p = q + 2 * i, q + 2 * i + 1, q + 3 * i
-        S[p, a] = S[p + 1, b] = S[p + 2, a] = S[p + 2, b] = 1
+def make(r, real, angles):
+    """real: positive points p, used as p and -p. angles in (0, pi/2), used as t and pi - t."""
+    pts = [s * p for s in (1, -1) for p in real]
+    ang = list(angles) + [np.pi - t for t in angles]
+    n = len(pts) + 2 * len(ang)
+    m = n - r + 1
+    nr, na = len(real), len(angles)
+    h = nr + 3 * na
+    # S: products from evaluations. R: evaluations of the product polynomial from the products.
+    S, R = np.zeros((2 * h, n)), np.zeros((n, 2 * h))
+    for i in range(2 * nr):
+        row = i % nr + (h if i >= nr else 0)
+        S[row, i] = R[i, row] = 1
+    for i in range(2 * na):
+        a = 2 * nr + 2 * i
+        b, far = a + 1, i >= na
+        p = nr + 3 * (i % na) + (h if far else 0)
+        s = -1 if far else 1  # the partner of a + b is a - b
+        S[p, a] = S[p + 1, b] = S[p + 2, a] = 1
+        S[p + 2, b] = s
         R[a, p], R[a, p + 1] = 1, -1
-        R[b, p + 2], R[b, p], R[b, p + 1] = 1, -1, -1
-    C = np.linalg.inv(ev(n)) @ R
-    E, F = S @ ev(m), S @ ev(r)
-    A, G, B = C.T, E.T, F
-    s = np.sqrt(np.abs(A).max(1) / np.abs(G).max(0))
-    A, G = A / s[:, None], G * s[None]
-    t = np.abs(A).max(1)
-    return A / t[:, None], G, B * t[:, None]
+        R[b, p + 2], R[b, p], R[b, p + 1] = s, -s, -s
+    C = np.linalg.solve(_evaluate(n, pts, ang), R)
+    A, G, B = C.T, (S @ _evaluate(m, pts, ang)).T, S @ _evaluate(r, pts, ang)
+    # normalise, moving every factor into B
+    s = np.abs(A).max(1)
+    A, B = A / s[:, None], B * s[:, None]
+    s = np.abs(G).max(0)
+    G, B = G / s, B * s[:, None]
+    alt_n, alt_m = (-1.0) ** np.arange(n), (-1.0) ** np.arange(m)
+    for i in range(h):
+        s = np.sign(A[i] @ (A[h + i] * alt_n))
+        A[h + i] *= s
+        B[h + i] *= s
+        s = np.sign(G[:, i] @ (G[:, h + i] * alt_m))
+        G[:, h + i] *= s
+        B[h + i] *= s
+    if np.abs(A[h:] - A[:h] * alt_n).max() > 1e-5 or np.abs(G[:, h:] - G[:, :h] * alt_m[:, None]).max() > 1e-5:
+        return None  # too badly conditioned even in double precision
+    return A[:h, 0::2], A[:h, 1::2], G[0::2, :h], G[1::2, :h], B
 
 
-def error(alg, dt=np.float32, c=16):
-    A, G, B = alg
+def error(alg, c=16):
+    """Relative rounding error in single precision."""
+    Ae, Ao, Ge, Go, B = [a.astype(np.float32) for a in alg]
+    r, n, m = B.shape[1], 2 * Ae.shape[1], 2 * Ge.shape[0]
     g = np.random.default_rng(0)
-    x, w = g.standard_normal((A.shape[1], c, 200)), g.standard_normal((B.shape[1], c))
-    n, r, m = A.shape[1], B.shape[1], G.shape[0]
+    x, w = g.standard_normal((n, c, 200)), g.standard_normal((r, c))
     y = np.array([sum((w[i, :, None] * x[j + i]).sum(0) for i in range(r)) for j in range(m)])
-    X = np.einsum("pn,nct->pct", A.astype(dt), x.astype(dt)).astype(dt)
-    P = np.einsum("pct,pc->pt", X, (B @ w).astype(dt)).astype(dt)
-    return float(np.sqrt(((np.einsum("mp,pt->mt", G.astype(dt), P) - y) ** 2).mean() / (y ** 2).mean()))
+    x, w = x.astype(np.float32), B @ w.astype(np.float32)
+    u, v = np.einsum("pn,nct->pct", Ae, x[0::2]), np.einsum("pn,nct->pct", Ao, x[1::2])
+    h = len(Ae)
+    p, q = np.einsum("pct,pc->pt", u + v, w[:h]), np.einsum("pct,pc->pt", u - v, w[h:])
+    z = np.empty_like(y)
+    z[0::2], z[1::2] = Ge @ (p + q), Go @ (p - q)
+    return float(np.sqrt(((z - y) ** 2).mean() / (y ** 2).mean()))
+
+
+# Point sets found by a numeric search for the least rounding: (real, complex, spacing, growth, gap) per filter length.
+POINTS = {
+    3: ((3, 0, 1.2321, 1.1751, -1.0438),
+        (4, 0, 0.4959, 3.1561, -3.6789),
+        (5, 0, 0.2052, 6.8447, -5.8091),
+        (6, 0, 0.1640, 6.7618, 1.6001)),
+    5: ((4, 0, 0.5218, 2.9497, 3.0081),
+        (5, 0, 0.2077, 6.9500, -9.4267),
+        (6, 0, 0.1858, 5.8967, -3.1117)),
+    7: ((5, 0, 0.2189, 6.3904, -19.4230),
+        (6, 0, 0.1896, 5.7563, -2.8509),
+        (6, 4, 0.1346, 3.4412, 1.7677),
+        (7, 1, 0.1243, 5.8128, 1.6285)),
+    11: ((5, 7, 0.2494, 0.8210, 1.9672),
+        (6, 1, 0.1249, 7.5642, 1.5163),
+        (6, 4, 0.1427, 3.1452, 1.6601),
+        (7, 2, 0.1623, 2.8891, 2.0896)),
+}
+
+
+def points(real, pairs, spacing, growth, gap):
+    e = np.arange(real // 2) + (1 if real % 2 else .5)
+    v = (1.02 + abs(spacing)) ** (e * (1 + growth * e / real))
+    step = np.pi / (2 * pairs - 1 + 2 * (abs(gap) + .3)) if pairs else 0
+    return ([1.] if real % 2 else []) + list(v) + list(1 / v), [step * (abs(gap) + .3 + i) for i in range(pairs)]
 
 
 @functools.lru_cache(None)
-def table(r, limit, dt="float32"):
-    """Every algorithm for an r-tap filter whose rounding error stays under limit."""
+def table(r):
     out = []
-    for extra in ((0,), (0, 1, -1), (0, 1, -1, .5, -.5), (0, 1, -1, 2, -2, .5, -.5)):
-        for k in range(0, 22):
-            n = len(extra) + 1 + 2 * k
-            m = n - r + 1
-            if m < 2 or n > 40:
-                continue
-            # evenly spread pairs, leaving out +-1 when they are real points
-            if len(extra) > 1:
-                angles = tuple(np.pi * (i + 1) / (k + 1) for i in range(k))
-            else:
-                angles = tuple(np.pi * (i + .5) / k for i in range(k))
-            alg = make(m, r, extra, angles)
-            e = error(alg, np.dtype(dt).type)
-            if e < limit:
-                out.append((m, n, alg[0].shape[0], e, alg))
+    for p in POINTS[r]:
+        alg = make(r, *points(*p))
+        Ae, Ao, Ge, Go, B = alg
+        out.append((2 * len(Ge), 2 * Ae.shape[1], len(B), error(alg), alg))
     return out
 
 
-def best(r, ci, co, rate, per_byte, limit=1e-5, always=False):
-    """Cheapest for a ci -> co layer at rate steps a second; a byte of weights costs per_byte multiply-adds a second."""
+def best(r, ci, co, rate, weights, always=False):
+    """Cheapest algorithm for a ci -> co layer at rate steps a second, in multiply-adds a second.
+
+    weights: what one transformed weight costs, in multiply-adds a second.
+    """
     def cost(t):
         m, n, q = t[:3]
-        return rate * ((ci * co + ci * n) * q / m + co * q) + per_byte * 4 * q * ci * co
-    t = min(table(r, limit), key=cost)
-    return t if always or cost(t) < rate * ci * co * r + per_byte * 4 * r * ci * co else None
+        return rate * ((ci * co + ci * n / 2) * q / m + co * q / 2 + 15 * (ci + co)) + weights * q * ci * co
+    t = min(table(r), key=cost)
+    return t if always or cost(t) < rate * ci * co * r else None
 
 
 if __name__ == "__main__":
-    for r in (2, 3, 5, 7, 11):
-        for t in table(r, 1e-5):
-            print("taps", r, "outputs", t[0], "inputs", t[1], "products", t[2], f"per output {t[2] / t[0]:.2f} rounding {t[3]:.1e}")
+    for r in POINTS:
+        for m, n, q, e, a in table(r):
+            print(f"{r:2d} taps: {m:2d} outputs from {n:2d} inputs with {q:2d} products, {q / m:.2f} per output, rounding {e:.1e}")

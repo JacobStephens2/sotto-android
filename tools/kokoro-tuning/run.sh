@@ -12,9 +12,12 @@ sherpa() {
   ln -sf "$(realpath "$2")" "$M/$1/kokoro-multi-lang-v1_0/model.onnx"
   echo "$1 $(python ../engine-bench/bench.py "$M/$1" kokoro-fp32 "$3" 2>/dev/null)"
 }
-for b in 0 2 6; do
-  python rewrite.py "$F/model.onnx" c$b.onnx --per-byte $b
-  for t in 1 2 4; do sherpa c$b c$b.onnx $t; done
-  python ortbench.py c$b.onnx 4 page.npz 2>/dev/null
+python rewrite.py "$F/model.onnx" s.onnx
+python rewrite.py "$F/model.onnx" sx.onnx --expand
+python rewrite.py "$F/model.onnx" sq.onnx --q8-bert
+for m in s sx sq; do
+  for t in 1 2 4; do sherpa $m $m.onnx $t; done
+  python ortbench.py $m.onnx 4 page.npz 2>/dev/null
 done
-for t in 1 4; do python ortbench.py c2.onnx $t page.npz --profile --nodes 2>/dev/null; done
+for c in "1 1" "2 1" "3 1" "4 1" "2 2"; do echo "side by side $(python parallel.py "$M/s" $c 2>/dev/null)"; done
+for t in 1 4; do python ortbench.py s.onnx $t page.npz --profile --nodes 2>/dev/null; done

@@ -39,7 +39,7 @@ class Graph:
             for a in n.attribute:
                 for sg in [a.g] if a.type == 5 else a.graphs:
                     self._sub(sg, alias)
-        self.new, self.count, self.consts = [], 0, {}
+        self.new, self.count, self.consts, self.contrib = [], 0, {}, False
 
     def _sub(self, sg, alias):
         for n in sg.node:
@@ -128,30 +128,54 @@ class Graph:
 
 
 class Vocoder:
-    def __init__(self, gr, per_byte):
-        self.gr, self.per_byte, self.extra = gr, per_byte, 0
+    def __init__(self, gr, expand):
+        self.gr, self.expand, self.zero = gr, expand, None
         self.style = gr.node(f"{G}/resblocks.0/adain1.0/fc/Gemm").input[0]
         self.shapes = {}
+
+    def nbits(self, x, W, block=32):
+        """x @ W with 8-bit weights scaled per block and x rounded to 8 bits row by row at run time."""
+        g = self.gr
+        k, n = W.shape
+        nb = -(-k // block)
+        w = np.zeros((n, nb * block))
+        w[:, :k] = W.T
+        w = w.reshape(n, nb, block)
+        s = np.maximum(np.abs(w).max(2, keepdims=True) / 127, 1e-12)
+        q = (np.clip(np.round(w / s), -127, 127) + 128).astype(np.uint8)
+        g.contrib = True
+        return g.op("MatMulNBits", x, g.const(q), g.const(s.reshape(-1), np.float32), domain="com.microsoft",
+                    K=k, N=n, bits=8, block_size=block, accuracy_level=4)
 
     def length(self, x, axis=0):
         return self.gr.op("Slice", self.gr.op("Shape", x), self.gr.ints(axis), self.gr.ints(axis + 1))
 
-    def framing(self, T, d, m, n, left):
+    def framing(self, T, d, m, n):
         """Shape arithmetic shared by every layer with the same dilation and tile. T: output length."""
-        key = (T, d, m, n, left)
+        key = (T, d, m, n)
         if key not in self.shapes:
             g = self.gr
             i = g.ints
             md = m * d
             k = g.op("Div", g.op("Add", T, i(md - 1)), i(md))  # tiles
             steps = g.op("Range", g.const(0, np.int64), g.op("Squeeze", k, i(0)), g.const(1, np.int64))
-            at = g.op("Add", g.op("Mul", g.op("Unsqueeze", steps, i(1)), i(m)), g.const(np.arange(n), np.int64))
+            steps = g.op("Mul", g.op("Unsqueeze", steps, i(1)), i(m))
             # one more input row per tile: the last padded row, which is always outside the signal
             rows = g.op("Add", g.op("Mul", k, i(m)), i(n - m))
             last = g.op("Expand", g.op("Unsqueeze", g.op("Sub", rows, i(1)), i(0)), g.op("Concat", k, i(1), axis=0))
-            at = g.op("Concat", at, last, axis=1)
+            at = [g.op("Concat", g.op("Add", steps, g.const(np.arange(o, n, 2), np.int64)), last, axis=1) for o in (0, 1)]
             self.shapes[key] = g.op("Mul", rows, i(d)), at
         return self.shapes[key]
+
+    def transformed(self, B, W, ci, co):
+        """B @ W as [products, ci, co]: stored, or multiplied out on every call (cheap, and saves memory)."""
+        g = self.gr
+        if self.expand:
+            return g.const((B @ g.value(W)).reshape(-1, ci, co), np.float32)
+        if self.zero is None:  # keeps the runtime from folding the product into a constant at load
+            self.zero = g.op("Mul", "speed", g.const([0], np.float32))
+        w = g.op("MatMul", g.op("Add", g.const(B, np.float32), self.zero), W)
+        return g.op("Reshape", w, g.ints(-1, ci, co))
 
     def conv(self, x, T, W, rate, d=1, left=None, pad=0.0, Tin=None):
         """x [Tin, C] -> [T, C'] with W [C', C, r], no bias.
@@ -160,39 +184,25 @@ class Vocoder:
         g = self.gr
         co, ci, r = W.shape
         left = (r - 1) // 2 * d if left is None else left
-        m, n, q, _, (A, Gm, B) = bilinear.best(r, ci, co, rate, self.per_byte, always=True)
-        self.extra += 4 * q * ci * co
-        rows, at = self.framing(T, d, m, n, left)
+        m, n, q, _, (Ae, Ao, Ge, Go, B) = bilinear.best(r, ci, co, rate, 2 if self.expand else (r + 8) / 4, always=True)
+        rows, at = self.framing(T, d, m, n)
         back = g.op("Sub", g.op("Sub", rows, Tin or T), g.ints(left))
         x = g.op("Pad", x, g.op("Concat", g.ints(left, 0), back, g.ints(0), axis=0), g.const(pad, np.float32))
         x = g.op("Reshape", x, g.ints(-1, d * ci))
-        x = g.op("Gather", x, at, axis=0)  # [k, n + 1, d*ci]
-        # the extra row carries pad, so A subtracts it exactly
-        A = np.concatenate([A, -A.sum(1, keepdims=True)], 1)
-        x = g.op("MatMul", g.const(A, np.float32), x)  # [k, q, d*ci]
-        x = g.op("Transpose", x, perm=[1, 0, 2])
-        x = g.op("Reshape", x, g.ints(q, -1, ci))
-        # the runtime multiplies this out once, at load: the file keeps the original weights
-        w = g.op("MatMul", g.const(B, np.float32), g.weight(W.transpose(2, 1, 0).reshape(r, -1)))
-        x = g.op("MatMul", x, g.op("Reshape", w, g.ints(q, ci, co)))  # [q, k*d, co]
-        x = g.op("Reshape", x, g.ints(q, -1, d * co))
-        x = g.op("Transpose", x, perm=[1, 0, 2])
-        x = g.op("MatMul", g.const(Gm, np.float32), x)  # [k, m, d*co]
-        x = g.op("Reshape", x, g.ints(-1, co))
+        # the extra row carries pad, so the transform subtracts it exactly
+        u, v = [g.op("MatMul", g.const(np.concatenate([A, -A.sum(1, keepdims=True)], 1), np.float32), g.op("Gather", x, i, axis=0))
+                for A, i in zip((Ae, Ao), at)]  # [k, q/2, d*ci]
+        W = g.weight(W.transpose(2, 1, 0).reshape(r, -1))
+        h, p = q // 2, []
+        for kind, b in (("Add", B[:h]), ("Sub", B[h:])):
+            x = g.op("Reshape", g.op("Transpose", g.op(kind, u, v), perm=[1, 0, 2]), g.ints(h, -1, ci))
+            p.append(g.op("MatMul", x, self.transformed(b, W, ci, co)))  # [q/2, k*d, co]
+        y = []
+        for kind, Gm in (("Add", Ge), ("Sub", Go)):
+            x = g.op("Transpose", g.op("Reshape", g.op(kind, *p), g.ints(h, -1, d * co)), perm=[1, 0, 2])
+            y.append(g.op("MatMul", g.const(Gm, np.float32), x))  # [k, m/2, d*co]
+        x = g.op("Reshape", g.op("Concat", *y, axis=2), g.ints(-1, co))
         return g.op("Slice", x, g.ints(0), T, g.ints(0))
-
-    def generic(self, name, rate):
-        """Replace one ordinary channels-first Conv, transposing around it."""
-        g = self.gr
-        n = g.node(name)
-        W = g.value(n.input[1])
-        if not bilinear.best(W.shape[2], W.shape[1], W.shape[0], rate, self.per_byte):
-            return
-        x = g.op("Transpose", g.op("Squeeze", n.input[0], g.ints(0)), perm=[1, 0])
-        x = self.conv(x, self.length(n.input[0], 2), W, rate)
-        if len(n.input) > 2:
-            x = g.op("Add", x, g.const(g.value(n.input[2]), np.float32))
-        g.replace(n.output[0], g.op("Unsqueeze", g.op("Transpose", x, perm=[1, 0]), g.ints(0)))
 
     def upsample(self, x, name, rate, scale=1.0):
         """x [T, C] -> [T * s, C'] for a ConvTranspose with kernel 2 s: a two-tap filter with s * C' outputs."""
@@ -201,12 +211,25 @@ class Vocoder:
         W, a = g.value(n.input[1]) * scale, {k.name: h.get_attribute_value(k) for k in n.attribute}
         s, p, (ci, co, k) = a["strides"][0], a["pads"][0], W.shape
         assert k == 2 * s and a["pads"] == [p, p] and not a.get("output_padding", [0])[0]
-        W2 = np.stack([W[:, :, s:], W[:, :, :s]], -1).transpose(2, 1, 0, 3).reshape(s * co, ci, 2)
+        W2 = np.stack([W[:, :, s:], W[:, :, :s], 0 * W[:, :, :s]], -1).transpose(2, 1, 0, 3).reshape(s * co, ci, 3)
         Tin = self.length(x)
         y = self.conv(x, g.op("Add", Tin, g.ints(1)), W2, rate, left=1, Tin=Tin)
         y = g.op("Reshape", y, g.ints(-1, co))
         y = g.op("Slice", y, g.ints(p), g.ints(-p), g.ints(0))
         return g.op("Add", y, g.const(g.value(n.input[2]), np.float32))
+
+    def generic(self, name, rate):
+        """Replace one ordinary channels-first Conv, transposing around it."""
+        g = self.gr
+        n = g.node(name)
+        W = g.value(n.input[1])
+        if not bilinear.best(W.shape[2], W.shape[1], W.shape[0], rate, 2 if self.expand else 3):
+            return
+        x = g.op("Transpose", g.op("Squeeze", n.input[0], g.ints(0)), perm=[1, 0])
+        x = self.conv(x, self.length(n.input[0], 2), W, rate)
+        if len(n.input) > 2:
+            x = g.op("Add", x, g.const(g.value(n.input[2]), np.float32))
+        g.replace(n.output[0], g.op("Unsqueeze", g.op("Transpose", x, perm=[1, 0]), g.ints(0)))
 
     def affine(self, x, fc, alpha):
         """AdaIN then Snake. Returns v with snake(adain(x)) = (v + 1 + pi/2) / (2 alpha)."""
@@ -273,6 +296,13 @@ class Vocoder:
         x = g.op("Add", x, g.const(g.value(n.input[2]), np.float32))
         g.replace(n.output[0], g.op("Unsqueeze", g.op("Transpose", x, perm=[1, 0]), i0))
 
+    def attention(self):
+        for n in self.gr.nodes:
+            if n.op_type == "MatMul" and n.input[1] in self.gr.init and "bert" in n.name.lower() + n.input[1]:
+                W = self.gr.value(n.input[1])
+                if min(W.shape) >= 128:
+                    self.gr.replace(n.output[0], self.nbits(n.input[0], W))
+
     def others(self):
         """Every other wide convolution: decoder, pitch and energy predictor, text encoder."""
         for n in list(self.gr.nodes):
@@ -291,18 +321,22 @@ def main():
     p.add_argument("dst")
     p.add_argument("--seed", type=int, help="fix the noise, for comparisons")
     p.add_argument("--plain", action="store_true", help="only clean up (and seed)")
-    p.add_argument("--per-byte", type=float, default=2.0, help="multiply-adds a second one byte of memory is worth")
+    p.add_argument("--expand", action="store_true", help="store transformed weights: larger file and memory, about 3%% faster")
+    p.add_argument("--q8-bert", action="store_true", help="8-bit matrices in the text transformer")
     a = p.parse_args()
     g = Graph(onnx.load(a.src))
     if a.seed is not None:
         for i, n in enumerate(n for n in g.nodes if n.op_type.startswith("Random")):
             n.attribute.append(h.make_attribute("seed", float(a.seed + i)))
     if not a.plain:
-        v = Vocoder(g, a.per_byte)
+        v = Vocoder(g, a.expand)
         v.generator()
         v.others()
-        print(f"transformed weights in memory: {v.extra / 1e6:.0f} MB")
+        if a.q8_bert:
+            v.attention()
     g.finish()
+    if g.contrib:
+        g.m.opset_import.append(h.make_opsetid("com.microsoft", 1))
     onnx.save(g.m, a.dst)
 
 
