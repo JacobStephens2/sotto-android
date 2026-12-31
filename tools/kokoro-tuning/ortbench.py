@@ -29,6 +29,13 @@ s = ort.InferenceSession(model, so, providers=["CPUExecutionProvider"])
 load = time.time() - t
 
 
+def rss():
+    return round(int(open("/proc/self/statm").read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e6)
+
+
+loaded = rss()
+
+
 def run(i):
     return s.run(["audio"], {"tokens": tokens[f"t{i}"][None], "style": tokens[f"s{i}"][None], "speed": np.ones(1, np.float32)})[0]
 
@@ -40,7 +47,8 @@ wall, cpu = time.time() - wall, time.process_time() - cpu
 sec = sum(len(a) for a in audio) / 24000
 print(json.dumps({"model": os.path.basename(model), "threads": threads, "audio_s": round(sec, 1),
                   "times_real_time": round(sec / wall, 2), "cpu_s_per_audio_s": round(cpu / sec, 3),
-                  "memory_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
+                  "peak_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024),
+                  "loaded_mb": loaded, "end_mb": rss(),
                   "load_s": round(load, 2), "file_mb": round(os.path.getsize(model) / 1e6), "ort": ort.__version__}), flush=True)
 if len(args) > 3:
     np.savez(args[3], *audio)

@@ -1,6 +1,6 @@
 """Rewrite Kokoro-82M's vocoder graph so it does the same arithmetic with far fewer multiplications.
 
-usage: rewrite.py SRC/model.onnx DST.onnx [--fp16] [--seed N]
+usage: rewrite.py SRC/model.onnx DST.onnx [--seed N]
 Only standard ONNX operators come out, so any onnxruntime 1.24 build loads the result. What changes:
 - the long dilated convolutions of the residual blocks become short fast FIR algorithms (bilinear.py)
   around MatMul, in time x channel order, where dilation is a free reshape;
@@ -22,11 +22,11 @@ class Graph:
     def __init__(self, model):
         self.m, self.g = model, model.graph
         self.init = {i.name: i for i in self.g.initializer}
-        self.nodes, alias = [], {}
+        self.nodes, alias, outs = [], {}, {o.name for o in self.g.output}
         for n in self.g.node:
             for i, x in enumerate(n.input):
                 n.input[i] = alias.get(x, x)
-            if n.op_type == "Identity":
+            if n.op_type == "Identity" and n.output[0] not in outs:
                 alias[n.output[0]] = n.input[0]
             elif n.op_type == "Constant" and n.attribute[0].name == "value":
                 t = n.attribute[0].t
@@ -71,6 +71,9 @@ class Graph:
         if key:
             self.consts[key] = name
         return name
+
+    def weight(self, a):
+        return self.const(a, np.float32)
 
     def ints(self, *v):
         return self.const(np.array(v, np.int64))
@@ -125,57 +128,85 @@ class Graph:
 
 
 class Vocoder:
-    def __init__(self, gr, fp16=False, limit=1e-5, wide=0.0):
-        self.gr, self.fp16, self.limit, self.wide = gr, fp16, limit, wide
+    def __init__(self, gr, per_byte):
+        self.gr, self.per_byte, self.extra = gr, per_byte, 0
         self.style = gr.node(f"{G}/resblocks.0/adain1.0/fc/Gemm").input[0]
         self.shapes = {}
 
-    def framing(self, T, d, m, n, r):
-        """Shape arithmetic shared by every layer with the same dilation and tile."""
-        key = (T, d, m, n, r)
+    def length(self, x, axis=0):
+        return self.gr.op("Slice", self.gr.op("Shape", x), self.gr.ints(axis), self.gr.ints(axis + 1))
+
+    def framing(self, T, d, m, n, left):
+        """Shape arithmetic shared by every layer with the same dilation and tile. T: output length."""
+        key = (T, d, m, n, left)
         if key not in self.shapes:
-            g, p = self.gr, (r - 1) // 2
+            g = self.gr
             i = g.ints
             md = m * d
             k = g.op("Div", g.op("Add", T, i(md - 1)), i(md))  # tiles
-            total = g.op("Mul", k, i(md))
-            back = g.op("Add", g.op("Sub", total, T), i(p * d))
-            pads = g.op("Concat", i(p * d, 0), back, i(0), axis=0)
             steps = g.op("Range", g.const(0, np.int64), g.op("Squeeze", k, i(0)), g.const(1, np.int64))
             at = g.op("Add", g.op("Mul", g.op("Unsqueeze", steps, i(1)), i(m)), g.const(np.arange(n), np.int64))
             # one more input row per tile: the last padded row, which is always outside the signal
-            last = g.op("Sub", g.op("Shape", g.op("ConstantOfShape", g.op("Add", g.op("Mul", k, i(m)), i(r - 1)))), i(1))
-            at = g.op("Concat", at, g.op("Expand", g.op("Unsqueeze", last, i(0)), g.op("Concat", k, i(1), axis=0)), axis=1)
-            self.shapes[key] = k, pads, at
+            rows = g.op("Add", g.op("Mul", k, i(m)), i(n - m))
+            last = g.op("Expand", g.op("Unsqueeze", g.op("Sub", rows, i(1)), i(0)), g.op("Concat", k, i(1), axis=0))
+            at = g.op("Concat", at, last, axis=1)
+            self.shapes[key] = g.op("Mul", rows, i(d)), at
         return self.shapes[key]
 
-    def conv(self, x, T, W, d, pad):
-        """x [T, C] -> [T, C'] with W [C', C, r], same length, without bias. pad: value outside."""
+    def conv(self, x, T, W, rate, d=1, left=None, pad=0.0, Tin=None):
+        """x [Tin, C] -> [T, C'] with W [C', C, r], no bias.
+
+        rate: steps a second. left: samples of padding before x. pad: value outside."""
         g = self.gr
         co, ci, r = W.shape
-        _, m, n, q, _, err, (A, Gm, B) = bilinear.best(r, ci, self.limit, "float32", self.wide)
-        k, pads, at = self.framing(T, d, m, n, r)
-        f = np.float16 if self.fp16 else np.float32
-        # snake(y) = (v - pad) / (2 alpha): the extra row carries pad, so A subtracts it exactly
-        A = np.concatenate([A, -A.sum(1, keepdims=True)], 1)
-        x = g.op("Pad", x, pads, g.const(pad, np.float32))
+        left = (r - 1) // 2 * d if left is None else left
+        m, n, q, _, (A, Gm, B) = bilinear.best(r, ci, co, rate, self.per_byte, always=True)
+        self.extra += 4 * q * ci * co
+        rows, at = self.framing(T, d, m, n, left)
+        back = g.op("Sub", g.op("Sub", rows, Tin or T), g.ints(left))
+        x = g.op("Pad", x, g.op("Concat", g.ints(left, 0), back, g.ints(0), axis=0), g.const(pad, np.float32))
         x = g.op("Reshape", x, g.ints(-1, d * ci))
         x = g.op("Gather", x, at, axis=0)  # [k, n + 1, d*ci]
-        if self.fp16:
-            x = g.op("Cast", x, to=TP.FLOAT16)
-        x = g.op("MatMul", g.const(A, f), x)  # [k, q, d*ci]
+        # the extra row carries pad, so A subtracts it exactly
+        A = np.concatenate([A, -A.sum(1, keepdims=True)], 1)
+        x = g.op("MatMul", g.const(A, np.float32), x)  # [k, q, d*ci]
         x = g.op("Transpose", x, perm=[1, 0, 2])
         x = g.op("Reshape", x, g.ints(q, -1, ci))
-        # flip-free: ONNX Conv is already a correlation
-        w = np.einsum("pr,ocr->pco", B, W.astype(np.float64))
-        x = g.op("MatMul", x, g.const(w, f))  # [q, k*d, co]
+        # the runtime multiplies this out once, at load: the file keeps the original weights
+        w = g.op("MatMul", g.const(B, np.float32), g.weight(W.transpose(2, 1, 0).reshape(r, -1)))
+        x = g.op("MatMul", x, g.op("Reshape", w, g.ints(q, ci, co)))  # [q, k*d, co]
         x = g.op("Reshape", x, g.ints(q, -1, d * co))
         x = g.op("Transpose", x, perm=[1, 0, 2])
-        x = g.op("MatMul", g.const(Gm, f), x)  # [k, m, d*co]
-        if self.fp16:
-            x = g.op("Cast", x, to=TP.FLOAT)
+        x = g.op("MatMul", g.const(Gm, np.float32), x)  # [k, m, d*co]
         x = g.op("Reshape", x, g.ints(-1, co))
         return g.op("Slice", x, g.ints(0), T, g.ints(0))
+
+    def generic(self, name, rate):
+        """Replace one ordinary channels-first Conv, transposing around it."""
+        g = self.gr
+        n = g.node(name)
+        W = g.value(n.input[1])
+        if not bilinear.best(W.shape[2], W.shape[1], W.shape[0], rate, self.per_byte):
+            return
+        x = g.op("Transpose", g.op("Squeeze", n.input[0], g.ints(0)), perm=[1, 0])
+        x = self.conv(x, self.length(n.input[0], 2), W, rate)
+        if len(n.input) > 2:
+            x = g.op("Add", x, g.const(g.value(n.input[2]), np.float32))
+        g.replace(n.output[0], g.op("Unsqueeze", g.op("Transpose", x, perm=[1, 0]), g.ints(0)))
+
+    def upsample(self, x, name, rate, scale=1.0):
+        """x [T, C] -> [T * s, C'] for a ConvTranspose with kernel 2 s: a two-tap filter with s * C' outputs."""
+        g = self.gr
+        n = g.node(name)
+        W, a = g.value(n.input[1]) * scale, {k.name: h.get_attribute_value(k) for k in n.attribute}
+        s, p, (ci, co, k) = a["strides"][0], a["pads"][0], W.shape
+        assert k == 2 * s and a["pads"] == [p, p] and not a.get("output_padding", [0])[0]
+        W2 = np.stack([W[:, :, s:], W[:, :, :s]], -1).transpose(2, 1, 0, 3).reshape(s * co, ci, 2)
+        Tin = self.length(x)
+        y = self.conv(x, g.op("Add", Tin, g.ints(1)), W2, rate, left=1, Tin=Tin)
+        y = g.op("Reshape", y, g.ints(-1, co))
+        y = g.op("Slice", y, g.ints(p), g.ints(-p), g.ints(0))
+        return g.op("Add", y, g.const(g.value(n.input[2]), np.float32))
 
     def affine(self, x, fc, alpha):
         """AdaIN then Snake. Returns v with snake(adain(x)) = (v + 1 + pi/2) / (2 alpha)."""
@@ -197,7 +228,7 @@ class Vocoder:
         w = g.op("Add", g.op("Mul", x, a), off)
         return g.op("Add", w, g.op("Sin", w))
 
-    def resblock(self, x, T, base):
+    def resblock(self, x, T, base, rate):
         """x [T, C] in, same out."""
         g = self.gr
         c0, bias = 1 + np.pi / 2, 0
@@ -211,49 +242,66 @@ class Vocoder:
                 alpha = next(g.value(v) for k in mul for v in k.input if v in g.init)
                 y = self.affine(y, f"{base}/adain{j}.{i}", alpha)
                 W = W / (2 * alpha.reshape(1, -1, 1).astype(np.float64))
-                y = self.conv(y, T, W, d, -c0)
+                y = self.conv(y, T, W, rate, d, pad=-c0)
             # later normalisations remove the biases, the final sum does not
             bias = bias + g.value(n.input[2])
             x = g.op("Add", x, y)
         return x, bias
 
-    def stage(self, blocks, noise_in, noise_block, up_add, out_div, tail):
-        """One upsampling stage: noise branch, sum with the upsampled signal, mean of three blocks."""
+    def generator(self):
         g = self.gr
-        add = g.node(up_add)
-        nb = noise_block + "/"
-        ups = [x for x in add.input if nb not in x][0]
         i0 = g.ints(0)
-        nz = g.op("Transpose", g.op("Squeeze", noise_in, i0), perm=[1, 0])
-        T = g.op("Slice", g.op("Shape", nz), g.ints(0), g.ints(1))
-        nz, nbias = self.resblock(nz, T, noise_block)
-        x = g.op("Transpose", g.op("Squeeze", ups, i0), perm=[1, 0])
-        x = g.op("Add", x, nz)  # nbias is constant over time: carried to the end
-        outs = [self.resblock(x, T, b) for b in blocks]
-        s = g.op("Add", g.op("Add", outs[0][0], outs[1][0]), outs[2][0])
-        s = g.op("Add", s, g.const(sum(o[1] for o in outs) + 3 * nbias, np.float32))
-        s = g.op("Unsqueeze", g.op("Transpose", s, perm=[1, 0]), i0)
-        g.replace(g.node(out_div).input[0], s)
+        x = g.node(f"{G}/ups.0/ConvTranspose").input[0]
+        x = g.op("Transpose", g.op("Squeeze", x, i0), perm=[1, 0])
+        for s in (0, 1):
+            # the mean of three blocks: a leaky ReLU passes the factor 1/3 on to the next weights
+            x = self.upsample(x, f"{G}/ups.{s}/ConvTranspose", (80, 800)[s], 1 / 3 if s else 1)
+            rate = (800, 4800)[s]
+            if s:
+                x = g.op("Pad", x, g.ints(1, 0, 0, 0), mode="reflect")
+            nz = g.op("Transpose", g.op("Squeeze", g.node(f"{G}/noise_convs.{s}/Conv").output[0], i0), perm=[1, 0])
+            T = self.length(nz)
+            nz, nbias = self.resblock(nz, T, f"{G}/noise_res.{s}", rate)
+            x = g.op("Add", x, nz)
+            outs = [self.resblock(x, T, f"{G}/resblocks.{b}", rate) for b in range(3 * s, 3 * s + 3)]
+            x = g.op("Add", g.op("Add", outs[0][0], outs[1][0]), outs[2][0])
+            x = g.op("Add", x, g.const(sum(o[1] for o in outs) + 3 * nbias, np.float32))
+            slope = next(k for k in g.nodes if k.op_type == "LeakyRelu" and k.input[0] == f"{G}/Div_{s + 1}_output_0").attribute[0].f
+            x = g.op("LeakyRelu", x, alpha=slope)
+        n = g.node(f"{G}/conv_post/Conv")
+        x = self.conv(x, T, g.value(n.input[1]) / 3, rate)
+        x = g.op("Add", x, g.const(g.value(n.input[2]), np.float32))
+        g.replace(n.output[0], g.op("Unsqueeze", g.op("Transpose", x, perm=[1, 0]), i0))
+
+    def others(self):
+        """Every other wide convolution: decoder, pitch and energy predictor, text encoder."""
+        for n in list(self.gr.nodes):
+            if n.op_type != "Conv" or not n.input[1] in self.gr.init or n.name.startswith(G):
+                continue
+            a = {k.name: h.get_attribute_value(k) for k in n.attribute}
+            co, ci, k = self.gr.value(n.input[1]).shape
+            if a.get("group", 1) == 1 and a["strides"] == [1] and a["dilations"] == [1] and k > 2 and min(co, ci) >= 64:
+                doubled = re.search(r"decode.3|/(F0|N)\.[12]/", n.name)
+                self.generic(n.name, 15 if "text_encoder" in n.name else 80 if doubled else 40)
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("src")
     p.add_argument("dst")
-    p.add_argument("--fp16", action="store_true")
     p.add_argument("--seed", type=int, help="fix the noise, for comparisons")
     p.add_argument("--plain", action="store_true", help="only clean up (and seed)")
+    p.add_argument("--per-byte", type=float, default=2.0, help="multiply-adds a second one byte of memory is worth")
     a = p.parse_args()
     g = Graph(onnx.load(a.src))
     if a.seed is not None:
         for i, n in enumerate(n for n in g.nodes if n.op_type.startswith("Random")):
             n.attribute.append(h.make_attribute("seed", float(a.seed + i)))
     if not a.plain:
-        v = Vocoder(g, a.fp16)
-        v.stage([f"{G}/resblocks.{i}" for i in (0, 1, 2)], g.node(f"{G}/noise_convs.0/Conv").output[0], f"{G}/noise_res.0",
-                f"{G}/Add_3", f"{G}/Div_1", None)
-        v.stage([f"{G}/resblocks.{i}" for i in (3, 4, 5)], g.node(f"{G}/noise_convs.1/Conv").output[0], f"{G}/noise_res.1",
-                f"{G}/Add_6", f"{G}/Div_2", None)
+        v = Vocoder(g, a.per_byte)
+        v.generator()
+        v.others()
+        print(f"transformed weights in memory: {v.extra / 1e6:.0f} MB")
     g.finish()
     onnx.save(g.m, a.dst)
 

@@ -54,14 +54,14 @@ def error(alg, dt=np.float32, c=16):
 
 
 @functools.lru_cache(None)
-def best(r, channels, limit=2e-6, dt="float32", wide=0.0):
-    """Cheapest algorithm for a channels x channels layer whose rounding error stays under limit."""
-    found = None
+def table(r, limit, dt="float32"):
+    """Every algorithm for an r-tap filter whose rounding error stays under limit."""
+    out = []
     for extra in ((0,), (0, 1, -1), (0, 1, -1, .5, -.5), (0, 1, -1, 2, -2, .5, -.5)):
         for k in range(0, 22):
             n = len(extra) + 1 + 2 * k
             m = n - r + 1
-            if m < 2 or n > 36:
+            if m < 2 or n > 40:
                 continue
             # evenly spread pairs, leaving out +-1 when they are real points
             if len(extra) > 1:
@@ -69,18 +69,22 @@ def best(r, channels, limit=2e-6, dt="float32", wide=0.0):
             else:
                 angles = tuple(np.pi * (i + .5) / k for i in range(k))
             alg = make(m, r, extra, angles)
-            p = alg[0].shape[0]
-            cost = (channels + n) * p / m + p + wide * p / m
-            if found is None or cost < found[0]:
-                e = error(alg, np.dtype(dt).type)
-                if e < limit:
-                    found = (cost, m, n, p, len(extra) + 1, e, alg)
-    return found
+            e = error(alg, np.dtype(dt).type)
+            if e < limit:
+                out.append((m, n, alg[0].shape[0], e, alg))
+    return out
+
+
+def best(r, ci, co, rate, per_byte, limit=1e-5, always=False):
+    """Cheapest for a ci -> co layer at rate steps a second; a byte of weights costs per_byte multiply-adds a second."""
+    def cost(t):
+        m, n, q = t[:3]
+        return rate * ((ci * co + ci * n) * q / m + co * q) + per_byte * 4 * q * ci * co
+    t = min(table(r, limit), key=cost)
+    return t if always or cost(t) < rate * ci * co * r + per_byte * 4 * r * ci * co else None
 
 
 if __name__ == "__main__":
-    for lim, dt in ((2e-6, "float32"), (1e-5, "float32"), (2e-3, "float16"), (5e-3, "float16")):
-        for c in (128, 256, 1024):
-            for r in (3, 5, 7, 11):
-                f = best(r, c, lim, dt)
-                print(dt, lim, "C", c, "r", r, f"cost/elt {f[0]:.0f} vs {c * r}, m={f[1]} N={f[2]} products={f[3]} real={f[4]} err={f[5]:.1e}" if f else None)
+    for r in (2, 3, 5, 7, 11):
+        for t in table(r, 1e-5):
+            print("taps", r, "outputs", t[0], "inputs", t[1], "products", t[2], f"per output {t[2] / t[0]:.2f} rounding {t[3]:.1e}")
