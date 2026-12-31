@@ -1,0 +1,31 @@
+name: phonon-bench
+on:
+  push:
+    branches: [phonon-bench]
+permissions:
+  contents: read
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch
+        run: |
+          cd "$RUNNER_TEMP"; base=https://github.com/gradium-ai/xn-ptts
+          curl -fsSLO $base/releases/download/v0.10.2/phonon-31m-en-coreml.zip && unzip -q phonon-31m-en-coreml.zip
+          git clone -q --depth 1 --branch v0.10.2 $base src
+          python3 -m venv v && v/bin/pip -q install numpy
+          v/bin/python "$GITHUB_WORKSPACE/tools/phonon/rebuild.py" phonon-31m-en ckpt | tail -2
+      - name: Build as for a phone (dotprod, fp16)
+        run: |
+          cd "$RUNNER_TEMP/src"
+          export RUSTFLAGS="-C target-cpu=generic -C target-feature=+dotprod,+fp16"
+          cargo build --release -p ptts --features cli --bin ptts --example quantize 2>&1 | tail -3
+          target/release/examples/quantize --quant q8_0 --force-bf16 ../ckpt/model.safetensors ../ckpt/model.q8.gguf | tail -1; ls -la ../ckpt
+      - name: Measure
+        run: |
+          P="$RUNNER_TEMP/src/target/release/ptts"; C="$RUNNER_TEMP/ckpt"; T=tools/phonon
+          for q in q8 f32; do for ct in "0 1" "0,1 2" "0-2 3" "0-3 4"; do set -- $ct; $T/run.sh $P $C $q $1 $2 $T/long.txt; done; done
+          echo "same seed twice, one thread and four:"
+          for th in 1 1 4 4; do $P -m $C --weights model.q8.gguf --lang en --threads $th -f tools/engine-bench/page.txt -o a.wav 2>/dev/null >/dev/null; sha256sum a.wav | cut -c1-16; done
