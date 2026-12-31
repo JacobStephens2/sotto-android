@@ -1,0 +1,30 @@
+name: kokoro-tuning
+# Speed of rewritten Kokoro graphs on a real arm64 processor. A guide only:
+# numbers for docs/_state.md come from the phone (constitution rule 12).
+on:
+  push:
+    branches: [kokoro-tuning]
+    paths: [tools/kokoro-tuning/**, .github/workflows/kokoro-tuning.yml]
+permissions:
+  contents: read
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Processor
+        run: lscpu | grep -iE "model name|^cpu\(s\)|flags|cache"
+      - name: Fetch models
+        run: |
+          mkdir -p "$RUNNER_TEMP/models" && cd "$RUNNER_TEMP/models"
+          base=https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models
+          curl -fsSL $base/checksum.txt -o checksum.txt
+          for m in kokoro-int8-multi-lang-v1_0 kokoro-multi-lang-v1_0; do
+            ( curl -fsSL -O $base/$m.tar.bz2
+              grep -P "^$m.tar.bz2\t" checksum.txt | awk '{print $2"  "$1}' | sha256sum -c - && tar xjf $m.tar.bz2 && rm $m.tar.bz2 ) &
+          done; wait; ls
+      - name: Run
+        run: |
+          python3 -m venv v && v/bin/pip -q install sherpa-onnx==1.13.2 onnxruntime==1.24.4 onnx numpy
+          PATH="$PWD/v/bin:$PATH" bash tools/kokoro-tuning/run.sh "$RUNNER_TEMP/models"
