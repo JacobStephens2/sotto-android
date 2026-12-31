@@ -1,6 +1,6 @@
 name: ci
 on:
-  push: { branches: [master] }
+  push: { branches: [master, faster-engine-check] }
   pull_request:
 
 jobs:

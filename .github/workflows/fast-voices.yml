@@ -5,7 +5,7 @@ name: fast-voices
 on:
   workflow_dispatch:
   push:
-    branches: [faster-engine]
+    branches: [faster-engine-check]
     paths-ignore: ["docs/**", "**.md"]
 permissions:
   contents: read
