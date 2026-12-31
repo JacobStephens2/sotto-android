@@ -47,6 +47,28 @@ class DiagnosticControlSpecRegressionTest {
     }
 
     @Test
+    fun `a measurement speaks the asked voice on one thread and logs engine and battery per hour`() = fixture { fixture ->
+        val events = ConcurrentLinkedQueue<DiagnosticEvent>()
+        val lab = fixture.worker.attachDiagnostics { events.add(it) }
+        assertEquals(DiagnosticResult.Configured, lab.request(DiagnosticRequest.Threads(1)).await())
+        assertTrue(lab.request(DiagnosticRequest.Threads(0)).await() is DiagnosticResult.Failed)
+        assertEquals(DiagnosticResult.Accepted,
+            lab.request(DiagnosticRequest.Measure("One chunk.", loops = 1, voiceId = "ph_harper")).await())
+        withTimeout(10_000) { while (events.none { it is DiagnosticEvent.Measured }) kotlinx.coroutines.delay(10) }
+        val measured = events.filterIsInstance<DiagnosticEvent.Measured>().single().measurement
+        assertEquals(EngineInfo("Test engine", 1, "ph_harper"), measured.engine)
+        assertEquals("ph_harper", fixture.voices.single())
+        val log = events.filterIsInstance<DiagnosticEvent.Line>().joinToString("\n") { it.text }
+        assertTrue(log, "engine=Test engine" in log && "threads=1" in log)
+
+        // 30 minutes of running that made two hours of audio for 12% of the battery.
+        val half = measured.copy(audioSeconds = 7200.0, wallSeconds = 1800.0, batteryStart = 90, batteryEnd = 78)
+        assertEquals(6.0, half.batteryPerAudioHour, 1e-9)
+        assertEquals(24.0, half.batteryPerHour, 1e-9)
+        assertTrue(half.summary(), "finished audio = 6.0%   per hour of running = 24.0%" in half.summary())
+    }
+
+    @Test
     fun `thread change drains diagnostics with ordinary work waiting`() = fixture { fixture ->
         val lab = fixture.worker.attachDiagnostics()
         assertEquals(DiagnosticResult.Accepted,
@@ -74,12 +96,15 @@ class DiagnosticControlSpecRegressionTest {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val closed = CountDownLatch(1)
+        val voices = ConcurrentLinkedQueue<String>()
         val worker = NarrationCoordinator(
             db, root,
-            ManagedSynthesizerFactory {
+            ManagedSynthesizerFactory { profile ->
                 object : ManagedSynthesizer {
                     override val sampleRate = 24_000
+                    override fun prepare(voiceId: String) = EngineInfo("Test engine", profile.threads, voiceId)
                     override fun synthesize(text: String, voiceId: String): FloatArray {
+                        voices.add(voiceId)
                         if (text.startsWith("Held")) {
                             entered.countDown()
                             check(release.await(10, TimeUnit.SECONDS))

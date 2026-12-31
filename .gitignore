@@ -8,6 +8,9 @@ third_party/
 app/libs/*.aar
 app/src/main/assets/gate/
 app/src/precision/*/models/
+# built by tools/fetch-phonon.sh; the previews beside them are committed
+app/src/phonon/assets/phonon/
+app/src/phonon/jniLibs/
 
 # Kotlin daemon/build scratch
 .kotlin/

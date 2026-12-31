@@ -102,9 +102,11 @@ interface OrationDao {
     fun setDownloaded(id: String, bytes: Long): Int
 
     // Per-device seconds-per-word samples for the calibrated estimate
-    // (the server's calibrated_rates, local; median taken in Kotlin).
-    @Query("SELECT narratedMs * 1.0 / 1000 / words FROM orations WHERE status = 'COMPLETE' AND words >= 50 AND narratedMs > 0")
-    fun completedRates(): List<Double>
+    // (the server's calibrated_rates, local; median taken in Kotlin). The two voice
+    // engines run at very different speeds, so each is calibrated on its own voices.
+    @Query("SELECT narratedMs * 1.0 / 1000 / words FROM orations WHERE status = 'COMPLETE' AND words >= 50 AND narratedMs > 0 " +
+        "AND (substr(voiceId, 1, length(:prefix)) = :prefix) = :matching")
+    fun completedRates(prefix: String, matching: Boolean): List<Double>
 
     @Insert
     fun insert(o: OrationEntity)

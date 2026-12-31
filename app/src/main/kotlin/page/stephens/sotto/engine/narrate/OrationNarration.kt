@@ -66,7 +66,7 @@ internal class OrationNarration(
                         is GatePreparation.StorageFailure -> return OrationNarrationOutcome.Failed(result.cause)
                     }
                     cleaned = prepared.cleanedSource
-                    prepared.row.copy(title = "Phase 1 gate", voiceId = "af_heart")
+                    prepared.row.copy(title = "Phase 1 gate", voiceId = GATE_VOICE)
                         .also { established = it }
                 }
             }
@@ -124,5 +124,9 @@ internal class OrationNarration(
             }
             is NarrationResult.Failed -> throw result.cause
         }
+    }
+
+    companion object {
+        const val GATE_VOICE = "af_heart"
     }
 }

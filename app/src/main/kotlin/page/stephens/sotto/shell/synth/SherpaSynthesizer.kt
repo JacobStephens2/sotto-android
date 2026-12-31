@@ -11,12 +11,13 @@ import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import page.stephens.sotto.engine.narrate.EngineInfo
 import page.stephens.sotto.engine.narrate.ManagedSynthesizer
 import java.io.File
 
 class SherpaSynthesizer(
     context: Context,
-    numThreads: Int = 4,
+    private val numThreads: Int = 4,
     private val sidOf: (String) -> Int = DEFAULT_SIDS,
 ) : ManagedSynthesizer {
 
@@ -44,6 +45,11 @@ class SherpaSynthesizer(
     }
 
     override val sampleRate: Int get() = tts.sampleRate()
+
+    override fun prepare(voiceId: String): EngineInfo {
+        val precision = if ("fp32" in page.stephens.sotto.BuildConfig.MODEL_ASSET) "fp32" else "int8"
+        return EngineInfo("Kokoro-82M $precision", numThreads, "sid ${sidOf(voiceId)}")
+    }
 
     override fun synthesize(text: String, voiceId: String): FloatArray =
         tts.generate(text = text, sid = sidOf(voiceId), speed = 1.0f).samples
