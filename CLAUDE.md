@@ -30,6 +30,8 @@ flagship claim) and `sync` (opt-in sotto-server account sync). Full context:
 - `./gradlew assembleLocalRelease assembleSyncRelease` - artifacts
 - Manifest guard: `tools/check-manifest-permissions.sh` on local and sync,
   debug and release. Regression: `tools/check-manifest-permissions-test.sh`.
+- Third-party digest regression: `tools/fetch-third-party-test.sh`
+  (runs before `tools/fetch-third-party.sh` in both workflows).
 - Real-model performance work happens on arm64 hardware only - never conclude
   performance from the emulator.
 
