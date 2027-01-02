@@ -1,0 +1,423 @@
+{
+ "engine": "kitten-mini",
+ "total": {
+  "passages": 4,
+  "words": 6083,
+  "minutes": 34.6,
+  "wer": 0.31,
+  "wer2": 0.76,
+  "agreed": 0.25,
+  "skips": 0,
+  "skipped_words": 0,
+  "skips_unconfirmed": 1,
+  "repeats": 0,
+  "extra": 0,
+  "silences": 0,
+  "longest_silence": 0,
+  "d_loud_db": [
+   0.11,
+   0
+  ],
+  "d_rate_pct": [
+   1.5,
+   0
+  ],
+  "d_pitch_st": [
+   0.31,
+   0
+  ]
+ },
+ "passages": [
+  {
+   "words": 1604,
+   "err1": 10,
+   "err2": 25,
+   "agreed": 9,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 1,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 492.5,
+   "silences": [],
+   "d_loud_db": 0.05,
+   "d_rate_pct": 1.8,
+   "d_pitch_st": 0.41,
+   "pitch_hz": 186,
+   "rate_syl_s": 5.09,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 515,
+      "text": "that",
+      "parakeet": "outed",
+      "second": "outed",
+      "context": "sheltering not the miserable hordes that crowded beneath smouldering water rotted"
+     },
+     {
+      "at": 516,
+      "text": "crowded",
+      "parakeet": "outed",
+      "second": "outed",
+      "context": "not the miserable hordes that crowded beneath smouldering water rotted roofs"
+     },
+     {
+      "at": 898,
+      "text": "the",
+      "parakeet": "ate",
+      "second": "eighty",
+      "context": "forced the general mortality of the city up from one in"
+     },
+     {
+      "at": 899,
+      "text": "city",
+      "parakeet": "ate",
+      "second": "eighty",
+      "context": "the general mortality of the city up from one in forty one point eight three"
+     },
+     {
+      "at": 1059,
+      "text": "one hundred seventy five thousand eight hundred sixteen",
+      "parakeet": "one hundred seventy five e",
+      "second": "one hundred seventy five e s sewine",
+      "context": "was at the rate of one hundred seventy five thousand eight hundred sixteen swine roamed the streets and"
+     },
+     {
+      "at": 1417,
+      "text": "i",
+      "parakeet": "he",
+      "second": "he",
+      "context": "and none was needed when i stood in the room in"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 220,
+      "text": "eighteen fifty seven",
+      "parakeet": "ok",
+      "second": "eight eighty five",
+      "context": "report to the legislature of eighteen fifty seven when the evils engendered had"
+     },
+     {
+      "at": 470,
+      "text": "tenant",
+      "parakeet": "ok",
+      "second": "tenantau",
+      "context": "of in connection with the tenant house system as it spread"
+     },
+     {
+      "at": 471,
+      "text": "house",
+      "parakeet": "ok",
+      "second": "tenantau",
+      "context": "in connection with the tenant house system as it spread its"
+     },
+     {
+      "at": 505,
+      "text": "tenant",
+      "parakeet": "ok",
+      "second": "tenantau's",
+      "context": "premises reached the level of tenant house dilapidation containing but sheltering"
+     },
+     {
+      "at": 506,
+      "text": "house",
+      "parakeet": "ok",
+      "second": "tenantau's",
+      "context": "reached the level of tenant house dilapidation containing but sheltering not"
+     },
+     {
+      "at": 906,
+      "text": "eighteen fifteen",
+      "parakeet": "ok",
+      "second": "eighteen eighteen",
+      "context": "from one in forty one point eight three in eighteen fifteen to one in twenty seven point three three in"
+     },
+     {
+      "at": 912,
+      "text": "eighteen fifty five",
+      "parakeet": "ok",
+      "second": "eighty five",
+      "context": "to one in twenty seven point three three in eighteen fifty five a year of unusual freedom"
+     },
+     {
+      "at": 1060,
+      "text": "swine",
+      "parakeet": "ok",
+      "second": "one hundred seventy five e s sewine",
+      "context": "at the rate of one hundred seventy five thousand eight hundred sixteen swine roamed the streets and gutters"
+     },
+     {
+      "at": 1463,
+      "text": "in",
+      "parakeet": "",
+      "second": "ok",
+      "context": "room enough to turn around in they had been compelled to"
+     },
+     {
+      "at": 1533,
+      "text": "dollars",
+      "parakeet": "ok",
+      "second": "eight point five zero dollars",
+      "context": "street their rent was eight dollars and a half for a"
+     },
+     {
+      "at": 1534,
+      "text": "and",
+      "parakeet": "ok",
+      "second": "eight point five zero dollars",
+      "context": "their rent was eight dollars and a half for a single"
+     },
+     {
+      "at": 1535,
+      "text": "a",
+      "parakeet": "ok",
+      "second": "eight point five zero dollars",
+      "context": "rent was eight dollars and a half for a single room"
+     },
+     {
+      "at": 1536,
+      "text": "half",
+      "parakeet": "ok",
+      "second": "eight point five zero dollars",
+      "context": "was eight dollars and a half for a single room on"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d1"
+  },
+  {
+   "words": 1433,
+   "err1": 1,
+   "err2": 3,
+   "agreed": 1,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 422.3,
+   "silences": [],
+   "d_loud_db": -0.11,
+   "d_rate_pct": -2.5,
+   "d_pitch_st": 0.61,
+   "pitch_hz": 184,
+   "rate_syl_s": 5.28,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 941,
+      "text": "i",
+      "parakeet": "it",
+      "second": "it",
+      "context": "themselves was there nothing which i could say to make them"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 740,
+      "text": "bandying",
+      "parakeet": "ok",
+      "second": "banding",
+      "context": "half an hour and more bandying about the question as to"
+     },
+     {
+      "at": 890,
+      "text": "i",
+      "parakeet": "ok",
+      "second": "he",
+      "context": "but i was very unhappy i had fallen upon a set"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d2"
+  },
+  {
+   "words": 1362,
+   "err1": 1,
+   "err2": 4,
+   "agreed": 0,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 556.0,
+   "silences": [],
+   "d_loud_db": -0.23,
+   "d_rate_pct": -1.0,
+   "d_pitch_st": 0.2,
+   "pitch_hz": 188,
+   "rate_syl_s": 4.99,
+   "detail": {
+    "both_wrong": [],
+    "only_one": [
+     {
+      "at": 14,
+      "text": "helmsman",
+      "parakeet": "ok",
+      "second": "helmsmen",
+      "context": "kubernetes originates from greek meaning helmsman or pilot kubernetes as an"
+     },
+     {
+      "at": 805,
+      "text": "do",
+      "parakeet": "ok",
+      "second": "dua",
+      "context": "of a defined workflow first do a then b then c"
+     },
+     {
+      "at": 806,
+      "text": "a",
+      "parakeet": "ok",
+      "second": "dua",
+      "context": "a defined workflow first do a then b then c in"
+     },
+     {
+      "at": 1001,
+      "text": "vms",
+      "parakeet": "",
+      "second": "ok",
+      "context": "to run multiple virtual machines vms on a single physical server's"
+     },
+     {
+      "at": 1246,
+      "text": "and",
+      "parakeet": "ok",
+      "second": "in",
+      "context": "only surfaces os level information and metrics but also application health"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d3"
+  },
+  {
+   "words": 1684,
+   "err1": 7,
+   "err2": 14,
+   "agreed": 5,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 603.7,
+   "silences": [],
+   "d_loud_db": -0.11,
+   "d_rate_pct": 1.2,
+   "d_pitch_st": 0.21,
+   "pitch_hz": 190,
+   "rate_syl_s": 4.81,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 364,
+      "text": "one hundred three",
+      "parakeet": "three",
+      "second": "known three",
+      "context": "of nineteen ninety four public law no one hundred three to two hundred fifty nine and the clinger"
+     },
+     {
+      "at": 376,
+      "text": "no",
+      "parakeet": "knowing",
+      "second": "knowing",
+      "context": "act of nineteen ninety six public law no one hundred four to one hundred six the federal"
+     },
+     {
+      "at": 995,
+      "text": "far",
+      "parakeet": "far's",
+      "second": "fars",
+      "context": "the purpose of a process far part two point one zero one you can avoid"
+     },
+     {
+      "at": 997,
+      "text": "two point one zero one",
+      "parakeet": "two point one",
+      "second": "two point one vu one",
+      "context": "of a process far part two point one zero one you can avoid the risk"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 360,
+      "text": "nineteen ninety four",
+      "parakeet": "ok",
+      "second": "nineteen eighty four",
+      "context": "federal acquisition streamlining act of nineteen ninety four public law no one hundred three to"
+     },
+     {
+      "at": 363,
+      "text": "no",
+      "parakeet": "ok",
+      "second": "known three",
+      "context": "act of nineteen ninety four public law no one hundred three to two hundred fifty nine and the"
+     },
+     {
+      "at": 722,
+      "text": "our",
+      "parakeet": "or",
+      "second": "ok",
+      "context": "are more than minor use our test to find out you"
+     },
+     {
+      "at": 911,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "caught",
+      "context": "to avoid extensive modification of cots software is that you aren't"
+     },
+     {
+      "at": 922,
+      "text": "acquisition",
+      "parakeet": "ok",
+      "second": "equisition",
+      "context": "complying with regulations the federal acquisition regulation far states that if"
+     },
+     {
+      "at": 1060,
+      "text": "a",
+      "parakeet": "ok",
+      "second": "the katz",
+      "context": "processes to be compatible with a cots product use risk mitigation"
+     },
+     {
+      "at": 1061,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "the katz",
+      "context": "to be compatible with a cots product use risk mitigation prototyping"
+     },
+     {
+      "at": 1117,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "katz",
+      "context": "software code to enable the cots product to meet your requirements"
+     },
+     {
+      "at": 1305,
+      "text": "mean",
+      "parakeet": "ok",
+      "second": "meaning",
+      "context": "will modifying the cots software mean it can no longer follow"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d4"
+  }
+ ]
+}

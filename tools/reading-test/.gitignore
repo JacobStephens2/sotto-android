@@ -1,0 +1,7 @@
+models/
+asr/
+wav/
+src/
+texts/sealed/
+results/*.sealed.json
+__pycache__/

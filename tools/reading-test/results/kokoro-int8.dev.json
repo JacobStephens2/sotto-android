@@ -1,0 +1,359 @@
+{
+ "engine": "kokoro-int8",
+ "total": {
+  "passages": 4,
+  "words": 6083,
+  "minutes": 33.0,
+  "wer": 0.2,
+  "wer2": 0.46,
+  "agreed": 0.05,
+  "skips": 0,
+  "skipped_words": 0,
+  "skips_unconfirmed": 0,
+  "repeats": 0,
+  "extra": 0,
+  "silences": 0,
+  "longest_silence": 0,
+  "d_loud_db": [
+   0.06,
+   0
+  ],
+  "d_rate_pct": [
+   1.75,
+   0
+  ],
+  "d_pitch_st": [
+   0.21,
+   0
+  ]
+ },
+ "passages": [
+  {
+   "words": 1604,
+   "err1": 3,
+   "err2": 12,
+   "agreed": 1,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 473.4,
+   "silences": [],
+   "d_loud_db": -0.02,
+   "d_rate_pct": 2.6,
+   "d_pitch_st": -0.21,
+   "pitch_hz": 195,
+   "rate_syl_s": 5.35,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 910,
+      "text": "twenty seven point three three",
+      "parakeet": "twenty s evan thirty three",
+      "second": "twenty s evan point three three",
+      "context": "in eighteen fifteen to one in twenty seven point three three in eighteen fifty five a year of"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 322,
+      "text": "efface",
+      "parakeet": "ok",
+      "second": "a face",
+      "context": "age has vainly struggled to efface their large rooms were partitioned"
+     },
+     {
+      "at": 507,
+      "text": "dilapidation",
+      "parakeet": "ok",
+      "second": "dilipidation",
+      "context": "the level of tenant house dilapidation containing but sheltering not the"
+     },
+     {
+      "at": 1180,
+      "text": "instance",
+      "parakeet": "ok",
+      "second": "assistance",
+      "context": "accommodations as were enjoyed for instance by a family with boarders"
+     },
+     {
+      "at": 1229,
+      "text": "partition",
+      "parakeet": "ok",
+      "second": "permission ishin",
+      "context": "with only two beds without partition screen chair or table the"
+     },
+     {
+      "at": 1533,
+      "text": "dollars",
+      "parakeet": "ok",
+      "second": "eight point five zero dollars",
+      "context": "street their rent was eight dollars and a half for a"
+     },
+     {
+      "at": 1534,
+      "text": "and",
+      "parakeet": "ok",
+      "second": "eight point five zero dollars",
+      "context": "their rent was eight dollars and a half for a single"
+     },
+     {
+      "at": 1535,
+      "text": "a",
+      "parakeet": "ok",
+      "second": "eight point five zero dollars",
+      "context": "rent was eight dollars and a half for a single room"
+     },
+     {
+      "at": 1536,
+      "text": "half",
+      "parakeet": "ok",
+      "second": "eight point five zero dollars",
+      "context": "was eight dollars and a half for a single room on"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d1"
+  },
+  {
+   "words": 1433,
+   "err1": 2,
+   "err2": 3,
+   "agreed": 0,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 409.6,
+   "silences": [],
+   "d_loud_db": -0.11,
+   "d_rate_pct": -0.1,
+   "d_pitch_st": -0.21,
+   "pitch_hz": 195,
+   "rate_syl_s": 5.42,
+   "detail": {
+    "both_wrong": [],
+    "only_one": [
+     {
+      "at": 0,
+      "text": "mahaina",
+      "parakeet": "",
+      "second": "ok",
+      "context": "mahaina i continued my sojourn with"
+     },
+     {
+      "at": 157,
+      "text": "zulora",
+      "parakeet": "zillera",
+      "second": "ok",
+      "context": "was a lady called mahaina zulora the elder of my host's"
+     },
+     {
+      "at": 412,
+      "text": "fell",
+      "parakeet": "ok",
+      "second": "felt appraising",
+      "context": "her departure at first they fell to praising her very demurely"
+     },
+     {
+      "at": 413,
+      "text": "to",
+      "parakeet": "ok",
+      "second": "felt appraising",
+      "context": "departure at first they fell to praising her very demurely she"
+     },
+     {
+      "at": 414,
+      "text": "praising",
+      "parakeet": "ok",
+      "second": "felt appraising",
+      "context": "at first they fell to praising her very demurely she was"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d2"
+  },
+  {
+   "words": 1362,
+   "err1": 4,
+   "err2": 2,
+   "agreed": 0,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 523.6,
+   "silences": [],
+   "d_loud_db": -0.03,
+   "d_rate_pct": -4.3,
+   "d_pitch_st": -0.21,
+   "pitch_hz": 195,
+   "rate_syl_s": 5.37,
+   "detail": {
+    "both_wrong": [],
+    "only_one": [
+     {
+      "at": 327,
+      "text": "ram",
+      "parakeet": "",
+      "second": "ok",
+      "context": "how much cpu and memory ram each container needs kubernetes can"
+     },
+     {
+      "at": 1001,
+      "text": "vms",
+      "parakeet": "",
+      "second": "ok",
+      "context": "to run multiple virtual machines vms on a single physical server's"
+     },
+     {
+      "at": 1218,
+      "text": "ops",
+      "parakeet": "ok",
+      "second": "opsep",
+      "context": "to image immutability dev and ops separation of concerns create application"
+     },
+     {
+      "at": 1282,
+      "text": "rhel",
+      "parakeet": "core os",
+      "second": "ok",
+      "context": "distribution portability runs on ubuntu rhel coreos on premises on major"
+     },
+     {
+      "at": 1283,
+      "text": "coreos",
+      "parakeet": "core os",
+      "second": "ok",
+      "context": "portability runs on ubuntu rhel coreos on premises on major public"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d3"
+  },
+  {
+   "words": 1684,
+   "err1": 3,
+   "err2": 11,
+   "agreed": 2,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 570.8,
+   "silences": [],
+   "d_loud_db": -0.08,
+   "d_rate_pct": -0.9,
+   "d_pitch_st": 0.0,
+   "pitch_hz": 195,
+   "rate_syl_s": 5.24,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 1221,
+      "text": "costs",
+      "parakeet": "cost",
+      "second": "cost",
+      "context": "effort as a result the costs for that work will almost"
+     },
+     {
+      "at": 1399,
+      "text": "budget",
+      "parakeet": "budgets",
+      "second": "budgets",
+      "context": "one you're planning two within budget three and to the satisfaction"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 207,
+      "text": "shelf",
+      "parakeet": "ok",
+      "second": "shelfcot",
+      "context": "success commercially available off the shelf cots software in plain language"
+     },
+     {
+      "at": 208,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "shelfcot",
+      "context": "commercially available off the shelf cots software in plain language commercially"
+     },
+     {
+      "at": 723,
+      "text": "test",
+      "parakeet": "tests",
+      "second": "ok",
+      "context": "more than minor use our test to find out you may"
+     },
+     {
+      "at": 922,
+      "text": "acquisition",
+      "parakeet": "ok",
+      "second": "equisition",
+      "context": "complying with regulations the federal acquisition regulation far states that if"
+     },
+     {
+      "at": 924,
+      "text": "far",
+      "parakeet": "ok",
+      "second": "",
+      "context": "regulations the federal acquisition regulation far states that if it is"
+     },
+     {
+      "at": 1265,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "cost",
+      "context": "the base cost of the cots solution if the labor costs"
+     },
+     {
+      "at": 1360,
+      "text": "and",
+      "parakeet": "ok",
+      "second": "an",
+      "context": "data or about ownership of and access to government data or"
+     },
+     {
+      "at": 1391,
+      "text": "frame",
+      "parakeet": "ok",
+      "second": "framed",
+      "context": "one in a similar time frame to the one you're planning"
+     },
+     {
+      "at": 1401,
+      "text": "and",
+      "parakeet": "ok",
+      "second": "enter",
+      "context": "planning two within budget three and to the satisfaction of its"
+     },
+     {
+      "at": 1402,
+      "text": "to",
+      "parakeet": "ok",
+      "second": "enter",
+      "context": "two within budget three and to the satisfaction of its users"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d4"
+  }
+ ]
+}

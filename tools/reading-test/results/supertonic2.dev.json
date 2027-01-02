@@ -1,0 +1,1577 @@
+{
+ "engine": "supertonic2",
+ "total": {
+  "passages": 4,
+  "words": 6083,
+  "minutes": 42.7,
+  "wer": 2.88,
+  "wer2": 4.93,
+  "agreed": 2.27,
+  "skips": 1,
+  "skipped_words": 3,
+  "skips_unconfirmed": 1,
+  "repeats": 1,
+  "extra": 19,
+  "silences": 0,
+  "longest_silence": 0,
+  "d_loud_db": [
+   0.22,
+   0
+  ],
+  "d_rate_pct": [
+   1.8,
+   0
+  ],
+  "d_pitch_st": [
+   0.2,
+   0
+  ]
+ },
+ "passages": [
+  {
+   "words": 1604,
+   "err1": 47,
+   "err2": 155,
+   "agreed": 40,
+   "skips": 1,
+   "skipped_words": 3,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 8,
+   "seconds": 631.7,
+   "silences": [],
+   "d_loud_db": 0.09,
+   "d_rate_pct": -1.1,
+   "d_pitch_st": 0.0,
+   "pitch_hz": 180,
+   "rate_syl_s": 4.47,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 4,
+      "text": "the",
+      "parakeet": "ponta",
+      "second": "ponta",
+      "context": "genesis of the tenement the first tenement new york knew"
+     },
+     {
+      "at": 169,
+      "text": "the",
+      "parakeet": "",
+      "second": "",
+      "context": "to be easily reached now the old residents followed his example"
+     },
+     {
+      "at": 209,
+      "text": "boardinghouse",
+      "parakeet": "boarding houses",
+      "second": "boarding houses",
+      "context": "of real estate agents and boardinghouse keepers and here says the"
+     },
+     {
+      "at": 210,
+      "text": "keepers",
+      "parakeet": "boarding houses",
+      "second": "boarding houses",
+      "context": "real estate agents and boardinghouse keepers and here says the report"
+     },
+     {
+      "at": 256,
+      "text": "stores",
+      "parakeet": "store bah",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "and whose employment in workshops stores or about the warehouses and"
+     },
+     {
+      "at": 257,
+      "text": "or",
+      "parakeet": "store bah",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "whose employment in workshops stores or about the warehouses and thoroughfares"
+     },
+     {
+      "at": 258,
+      "text": "about",
+      "parakeet": "store bah",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "employment in workshops stores or about the warehouses and thoroughfares render"
+     },
+     {
+      "at": 262,
+      "text": "thoroughfares",
+      "parakeet": "they're",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "or about the warehouses and thoroughfares render a near residence of"
+     },
+     {
+      "at": 263,
+      "text": "render",
+      "parakeet": "they're",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "about the warehouses and thoroughfares render a near residence of much"
+     },
+     {
+      "at": 350,
+      "text": "from",
+      "parakeet": "",
+      "second": "",
+      "context": "proportion to space or height from the street and they soon"
+     },
+     {
+      "at": 351,
+      "text": "the",
+      "parakeet": "",
+      "second": "",
+      "context": "to space or height from the street and they soon became"
+     },
+     {
+      "at": 352,
+      "text": "street",
+      "parakeet": "",
+      "second": "",
+      "context": "space or height from the street and they soon became filled"
+     },
+     {
+      "at": 620,
+      "text": "was",
+      "parakeet": "",
+      "second": "",
+      "context": "early cabbages a rear house was built generally of wood two"
+     },
+     {
+      "at": 646,
+      "text": "in",
+      "parakeet": "",
+      "second": "",
+      "context": "families had lived ten moved in the front house followed suit"
+     },
+     {
+      "at": 677,
+      "text": "were",
+      "parakeet": "",
+      "second": "",
+      "context": "witness that the old buildings were often carried up to a"
+     },
+     {
+      "at": 766,
+      "text": "tenements",
+      "parakeet": "tenants",
+      "second": "tenants",
+      "context": "one of the original rear tenements worse was to follow it"
+     },
+     {
+      "at": 806,
+      "text": "proportions",
+      "parakeet": "proportion",
+      "second": "proportion",
+      "context": "dividing their space into smaller proportions capable of containing human life"
+     },
+     {
+      "at": 1013,
+      "text": "two hundred ninety thousand",
+      "parakeet": "nine hundred ninety thousand",
+      "second": "the rate of ninety thousand",
+      "context": "packed at the rate of two hundred ninety thousand to the square mile a"
+     },
+     {
+      "at": 1059,
+      "text": "one hundred seventy five thousand eight hundred sixteen",
+      "parakeet": "at the rate of seventy five thousand eight eight pent swan roam",
+      "second": "at the rate of seventy five thousand eight eight counties t swann rome",
+      "context": "was at the rate of one hundred seventy five thousand eight hundred sixteen swine roamed the streets and"
+     },
+     {
+      "at": 1060,
+      "text": "swine",
+      "parakeet": "at the rate of seventy five thousand eight eight pent swan roam",
+      "second": "at the rate of seventy five thousand eight eight counties t swann rome",
+      "context": "at the rate of one hundred seventy five thousand eight hundred sixteen swine roamed the streets and gutters"
+     },
+     {
+      "at": 1061,
+      "text": "roamed",
+      "parakeet": "at the rate of seventy five thousand eight eight pent swan roam",
+      "second": "at the rate of seventy five thousand eight eight counties t swann rome",
+      "context": "the rate of one hundred seventy five thousand eight hundred sixteen swine roamed the streets and gutters as"
+     },
+     {
+      "at": 1119,
+      "text": "that",
+      "parakeet": "",
+      "second": "report it",
+      "context": "matter with new york reported that there are annually cut off"
+     },
+     {
+      "at": 1131,
+      "text": "death",
+      "parakeet": "",
+      "second": "",
+      "context": "the population by disease and death enough human beings to people"
+     },
+     {
+      "at": 1278,
+      "text": "me",
+      "parakeet": "",
+      "second": "",
+      "context": "may safely be forgotten let me mention here three very recent"
+     },
+     {
+      "at": 1307,
+      "text": "one",
+      "parakeet": "",
+      "second": "",
+      "context": "in mott street from appearances one of the original tenant houses"
+     },
+     {
+      "at": 1451,
+      "text": "to",
+      "parakeet": "",
+      "second": "",
+      "context": "it seemed not to belong to the place at all with"
+     },
+     {
+      "at": 1463,
+      "text": "in",
+      "parakeet": "",
+      "second": "",
+      "context": "room enough to turn around in they had been compelled to"
+     },
+     {
+      "at": 1518,
+      "text": "and",
+      "parakeet": "",
+      "second": "",
+      "context": "colored family of husband wife and baby in a wretched rear"
+     },
+     {
+      "at": 1537,
+      "text": "for",
+      "parakeet": "",
+      "second": "",
+      "context": "eight dollars and a half for a single room on the"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 259,
+      "text": "the",
+      "parakeet": "ok",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "in workshops stores or about the warehouses and thoroughfares render a"
+     },
+     {
+      "at": 260,
+      "text": "warehouses",
+      "parakeet": "ok",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "workshops stores or about the warehouses and thoroughfares render a near"
+     },
+     {
+      "at": 261,
+      "text": "and",
+      "parakeet": "ok",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "stores or about the warehouses and thoroughfares render a near residence"
+     },
+     {
+      "at": 264,
+      "text": "a",
+      "parakeet": "ok",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "the warehouses and thoroughfares render a near residence of much importance"
+     },
+     {
+      "at": 265,
+      "text": "near",
+      "parakeet": "ok",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "warehouses and thoroughfares render a near residence of much importance not"
+     },
+     {
+      "at": 266,
+      "text": "residence",
+      "parakeet": "ok",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "and thoroughfares render a near residence of much importance not for"
+     },
+     {
+      "at": 267,
+      "text": "of",
+      "parakeet": "ok",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "thoroughfares render a near residence of much importance not for long"
+     },
+     {
+      "at": 268,
+      "text": "much",
+      "parakeet": "ok",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "render a near residence of much importance not for long however"
+     },
+     {
+      "at": 269,
+      "text": "importance",
+      "parakeet": "ok",
+      "second": "store ba da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da da",
+      "context": "a near residence of much importance not for long however as"
+     },
+     {
+      "at": 406,
+      "text": "in",
+      "parakeet": "ok",
+      "second": "and",
+      "context": "to survive the old houses in their new role says the"
+     },
+     {
+      "at": 485,
+      "text": "discontent",
+      "parakeet": "ok",
+      "second": "discontental",
+      "context": "to year while reckless slovenliness discontent privation and ignorance were left"
+     },
+     {
+      "at": 843,
+      "text": "middleman",
+      "parakeet": "middlemen",
+      "second": "ok",
+      "context": "with the appearance of the middleman wholly irresponsible and utterly reckless"
+     },
+     {
+      "at": 869,
+      "text": "epidemic",
+      "parakeet": "ok",
+      "second": "epidelemic",
+      "context": "court where in one cholera epidemic that scarcely touched the clean"
+     },
+     {
+      "at": 950,
+      "text": "a",
+      "parakeet": "ok",
+      "second": "",
+      "context": "several hundred people that have a pro rata allotment of ground"
+     },
+     {
+      "at": 1118,
+      "text": "reported",
+      "parakeet": "ok",
+      "second": "report it",
+      "context": "the matter with new york reported that there are annually cut"
+     },
+     {
+      "at": 1158,
+      "text": "from",
+      "parakeet": "ok",
+      "second": "of",
+      "context": "compared with uptown rents were from twenty five to thirty percent"
+     }
+    ],
+    "skips": [
+     [
+      "from the street",
+      [
+       350,
+       352,
+       3
+      ],
+      [
+       350,
+       352,
+       3
+      ]
+     ]
+    ],
+    "repeats": [],
+    "extra": [
+     [
+      "ignorance were left to work out their invariable results until the",
+      [
+       "their"
+      ],
+      [
+       "there",
+       "at"
+      ]
+     ],
+     [
+      "the shell paved walk had become an alley what the rear",
+      [
+       "in"
+      ],
+      [
+       "in"
+      ]
+     ],
+     [
+      "containing human life within four walls blocks were rented of real",
+      [
+       "e"
+      ],
+      [
+       "e"
+      ]
+     ],
+     [
+      "at the rate of one hundred ninety five to the thousand",
+      [
+       "and"
+      ],
+      [
+       "and"
+      ]
+     ],
+     [
+      "city up from one in forty one point eight three in eighteen fifteen to one in",
+      [
+       "three",
+       "in"
+      ],
+      [
+       "three",
+       "and"
+      ]
+     ],
+     [
+      "was at the rate of one hundred seventy five thousand eight hundred sixteen swine roamed the streets and",
+      [
+       "rate",
+       "of"
+      ],
+      [
+       "rate",
+       "of"
+      ]
+     ]
+    ]
+   },
+   "id": "d1"
+  },
+  {
+   "words": 1433,
+   "err1": 24,
+   "err2": 31,
+   "agreed": 20,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 1,
+   "extra": 1,
+   "seconds": 538.6,
+   "silences": [],
+   "d_loud_db": -0.24,
+   "d_rate_pct": -1.5,
+   "d_pitch_st": 0.2,
+   "pitch_hz": 180,
+   "rate_syl_s": 4.56,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 83,
+      "text": "in",
+      "parakeet": "ate",
+      "second": "ain't",
+      "context": "he was never more prosperous in spite of his heavy fine"
+     },
+     {
+      "at": 84,
+      "text": "spite",
+      "parakeet": "ate",
+      "second": "ain't",
+      "context": "was never more prosperous in spite of his heavy fine he"
+     },
+     {
+      "at": 89,
+      "text": "he",
+      "parakeet": "",
+      "second": "",
+      "context": "spite of his heavy fine he was unable to give me"
+     },
+     {
+      "at": 157,
+      "text": "zulora",
+      "parakeet": "",
+      "second": "",
+      "context": "was a lady called mahaina zulora the elder of my host's"
+     },
+     {
+      "at": 285,
+      "text": "far",
+      "parakeet": "",
+      "second": "",
+      "context": "repeated this confidence is everything far from undervaluing a thorough determination"
+     },
+     {
+      "at": 303,
+      "text": "with",
+      "parakeet": "",
+      "second": "",
+      "context": "often formula a certain cure with great emphasis prescribed form full"
+     },
+     {
+      "at": 409,
+      "text": "at",
+      "parakeet": "",
+      "second": "",
+      "context": "called forth by her departure at first they fell to praising"
+     },
+     {
+      "at": 702,
+      "text": "then",
+      "parakeet": "and",
+      "second": "when",
+      "context": "sometimes takes poppy juice well then perhaps she does drink sometimes"
+     },
+     {
+      "at": 705,
+      "text": "does",
+      "parakeet": "dunk",
+      "second": "dunked",
+      "context": "juice well then perhaps she does drink sometimes said zulora but"
+     },
+     {
+      "at": 706,
+      "text": "drink",
+      "parakeet": "dunk",
+      "second": "dunked",
+      "context": "well then perhaps she does drink sometimes said zulora but she"
+     },
+     {
+      "at": 744,
+      "text": "as",
+      "parakeet": "",
+      "second": "",
+      "context": "more bandying about the question as to how far their late"
+     },
+     {
+      "at": 770,
+      "text": "to",
+      "parakeet": "",
+      "second": "",
+      "context": "charitable commonplace and would pretend to be all of one mind"
+     },
+     {
+      "at": 920,
+      "text": "childhood",
+      "parakeet": "child",
+      "second": "child",
+      "context": "views presented to them during childhood from generation to generation that"
+     },
+     {
+      "at": 948,
+      "text": "that",
+      "parakeet": "",
+      "second": "",
+      "context": "say to make them feel that the constitution of a person's"
+     },
+     {
+      "at": 1030,
+      "text": "that",
+      "parakeet": "though",
+      "second": "though",
+      "context": "creature of parentage and circumstances that no punishment for ill health"
+     },
+     {
+      "at": 1031,
+      "text": "no",
+      "parakeet": "though",
+      "second": "though",
+      "context": "of parentage and circumstances that no punishment for ill health should"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 148,
+      "text": "one",
+      "parakeet": "ok",
+      "second": "on",
+      "context": "shoals to call upon me one of these persons was a"
+     },
+     {
+      "at": 248,
+      "text": "missus",
+      "parakeet": "",
+      "second": "ok",
+      "context": "own straightener and disparaged mahaina's missus nosnibor had a favourite nostrum"
+     },
+     {
+      "at": 268,
+      "text": "that",
+      "parakeet": "ok",
+      "second": "",
+      "context": "heard the words full confidence that the desire to drink will"
+     },
+     {
+      "at": 269,
+      "text": "the",
+      "parakeet": "",
+      "second": "ok",
+      "context": "the words full confidence that the desire to drink will cease"
+     },
+     {
+      "at": 299,
+      "text": "formula",
+      "parakeet": "ok",
+      "second": "formul",
+      "context": "spirits again fail too often formula a certain cure with great"
+     },
+     {
+      "at": 300,
+      "text": "a",
+      "parakeet": "",
+      "second": "ok",
+      "context": "again fail too often formula a certain cure with great emphasis"
+     },
+     {
+      "at": 701,
+      "text": "well",
+      "parakeet": "ok",
+      "second": "when",
+      "context": "she sometimes takes poppy juice well then perhaps she does drink"
+     },
+     {
+      "at": 751,
+      "text": "intemperance",
+      "parakeet": "ok",
+      "second": "and temperance",
+      "context": "how far their late visitor's intemperance was real or no every"
+     },
+     {
+      "at": 1132,
+      "text": "pretence",
+      "parakeet": "ok",
+      "second": "prudence",
+      "context": "her dipsomania was only a pretence and that she was temperate"
+     },
+     {
+      "at": 1297,
+      "text": "to",
+      "parakeet": "ok",
+      "second": "who",
+      "context": "the announcement of the fact to a person's near relations and"
+     },
+     {
+      "at": 1389,
+      "text": "were",
+      "parakeet": "ok",
+      "second": "with",
+      "context": "very prevalent for the people were the healthiest and most comely"
+     },
+     {
+      "at": 1390,
+      "text": "the",
+      "parakeet": "ok",
+      "second": "with",
+      "context": "prevalent for the people were the healthiest and most comely imaginable"
+     }
+    ],
+    "skips": [],
+    "repeats": [
+     [
+      "them feel that the constitution of a person's body was a",
+      [
+       "a",
+       "person's",
+       "body"
+      ],
+      [
+       "a",
+       "person's",
+       "body",
+       "with"
+      ]
+     ]
+    ],
+    "extra": [
+     [
+      "formula has been repeated this confidence is everything far from undervaluing",
+      [
+       "is"
+      ],
+      [
+       "is"
+      ]
+     ]
+    ]
+   },
+   "id": "d2"
+  },
+  {
+   "words": 1362,
+   "err1": 44,
+   "err2": 52,
+   "agreed": 34,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 7,
+   "seconds": 665.1,
+   "silences": [],
+   "d_loud_db": -0.44,
+   "d_rate_pct": -3.3,
+   "d_pitch_st": -0.2,
+   "pitch_hz": 182,
+   "rate_syl_s": 4.6,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 23,
+      "text": "counting",
+      "parakeet": "count in",
+      "second": "count in",
+      "context": "as an abbreviation results from counting the eight letters between the"
+     },
+     {
+      "at": 32,
+      "text": "s",
+      "parakeet": "estsingu",
+      "second": "est and gugugal",
+      "context": "between the k and the s google open sourced the kubernetes"
+     },
+     {
+      "at": 68,
+      "text": "and",
+      "parakeet": "",
+      "second": "",
+      "context": "community why you need kubernetes and what it can do containers"
+     },
+     {
+      "at": 363,
+      "text": "defined",
+      "parakeet": "",
+      "second": "usered",
+      "context": "don't respond to your user defined health check and doesn't advertise"
+     },
+     {
+      "at": 380,
+      "text": "configuration",
+      "parakeet": "conf",
+      "second": "confeat",
+      "context": "ready to serve secret and configuration management kubernetes lets you store"
+     },
+     {
+      "at": 420,
+      "text": "batch",
+      "parakeet": "botch",
+      "second": "botch",
+      "context": "secrets in your stack configuration batch execution in addition to services"
+     },
+     {
+      "at": 461,
+      "text": "ipv",
+      "parakeet": "i four i",
+      "second": "die four i",
+      "context": "automatically based on cpu usage ipv four ipv six dual stack"
+     },
+     {
+      "at": 490,
+      "text": "upstream",
+      "parakeet": "up",
+      "second": "up",
+      "context": "your kubernetes cluster without changing upstream source code what kubernetes is"
+     },
+     {
+      "at": 493,
+      "text": "what",
+      "parakeet": "",
+      "second": "",
+      "context": "without changing upstream source code what kubernetes is not kubernetes is"
+     },
+     {
+      "at": 577,
+      "text": "where",
+      "parakeet": "w",
+      "second": "",
+      "context": "preserves user choice and flexibility where it is important kubernetes does"
+     },
+     {
+      "at": 581,
+      "text": "kubernetes",
+      "parakeet": "tun tinks",
+      "second": "to include kunkuber nitz",
+      "context": "flexibility where it is important kubernetes does not limit the types"
+     },
+     {
+      "at": 619,
+      "text": "on",
+      "parakeet": "",
+      "second": "",
+      "context": "container it should run great on kubernetes does not deploy source"
+     },
+     {
+      "at": 706,
+      "text": "such",
+      "parakeet": "says",
+      "second": "says",
+      "context": "on kubernetes through portable mechanisms such as the open service broker"
+     },
+     {
+      "at": 707,
+      "text": "as",
+      "parakeet": "says",
+      "second": "says",
+      "context": "kubernetes through portable mechanisms such as the open service broker does"
+     },
+     {
+      "at": 774,
+      "text": "self",
+      "parakeet": "here",
+      "second": "ear",
+      "context": "machine configuration maintenance management or self healing systems additionally kubernetes is"
+     },
+     {
+      "at": 833,
+      "text": "it",
+      "parakeet": "",
+      "second": "",
+      "context": "towards the provided desired state it shouldn't matter how you get"
+     },
+     {
+      "at": 1121,
+      "text": "os",
+      "parakeet": "us",
+      "second": "us",
+      "context": "to share the operating system os among the applications therefore containers"
+     },
+     {
+      "at": 1145,
+      "text": "space",
+      "parakeet": "",
+      "second": "",
+      "context": "share of cpu memory process space and more as they are"
+     },
+     {
+      "at": 1147,
+      "text": "more",
+      "parakeet": "base",
+      "second": "bass",
+      "context": "cpu memory process space and more as they are decoupled from"
+     },
+     {
+      "at": 1148,
+      "text": "as",
+      "parakeet": "base",
+      "second": "bass",
+      "context": "memory process space and more as they are decoupled from the"
+     },
+     {
+      "at": 1223,
+      "text": "application",
+      "parakeet": "hakehacian",
+      "second": "allocation",
+      "context": "ops separation of concerns create application container images at build release"
+     },
+     {
+      "at": 1271,
+      "text": "in",
+      "parakeet": "a cloud",
+      "second": "a cloud",
+      "context": "a laptop as it does in the cloud cloud and os"
+     },
+     {
+      "at": 1272,
+      "text": "the",
+      "parakeet": "a cloud",
+      "second": "a cloud",
+      "context": "laptop as it does in the cloud cloud and os distribution"
+     },
+     {
+      "at": 1277,
+      "text": "distribution",
+      "parakeet": "tribution",
+      "second": "oestribution",
+      "context": "the cloud cloud and os distribution portability runs on ubuntu rhel"
+     },
+     {
+      "at": 1281,
+      "text": "ubuntu",
+      "parakeet": "abuboo ale core os onmis and",
+      "second": "a baboo o a",
+      "context": "os distribution portability runs on ubuntu rhel coreos on premises on"
+     },
+     {
+      "at": 1284,
+      "text": "on",
+      "parakeet": "abuboo ale core os onmis and",
+      "second": "s i'm as",
+      "context": "runs on ubuntu rhel coreos on premises on major public clouds"
+     },
+     {
+      "at": 1285,
+      "text": "premises",
+      "parakeet": "abuboo ale core os onmis and",
+      "second": "s i'm as",
+      "context": "on ubuntu rhel coreos on premises on major public clouds and"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 33,
+      "text": "google",
+      "parakeet": "ok",
+      "second": "est and gugugal",
+      "context": "the k and the s google open sourced the kubernetes project"
+     },
+     {
+      "at": 327,
+      "text": "ram",
+      "parakeet": "",
+      "second": "ok",
+      "context": "how much cpu and memory ram each container needs kubernetes can"
+     },
+     {
+      "at": 362,
+      "text": "user",
+      "parakeet": "ok",
+      "second": "usered",
+      "context": "that don't respond to your user defined health check and doesn't"
+     },
+     {
+      "at": 418,
+      "text": "stack",
+      "parakeet": "ok",
+      "second": "stacked",
+      "context": "without exposing secrets in your stack configuration batch execution in addition"
+     },
+     {
+      "at": 550,
+      "text": "kubernetes",
+      "parakeet": "ok",
+      "second": "gruntit's",
+      "context": "monitoring and alerting solutions however kubernetes is not monolithic and these"
+     },
+     {
+      "at": 551,
+      "text": "is",
+      "parakeet": "ok",
+      "second": "gruntit's",
+      "context": "and alerting solutions however kubernetes is not monolithic and these default"
+     },
+     {
+      "at": 620,
+      "text": "kubernetes",
+      "parakeet": "ok",
+      "second": "",
+      "context": "it should run great on kubernetes does not deploy source code"
+     },
+     {
+      "at": 1001,
+      "text": "vms",
+      "parakeet": "",
+      "second": "ok",
+      "context": "to run multiple virtual machines vms on a single physical server's"
+     },
+     {
+      "at": 1217,
+      "text": "and",
+      "parakeet": "",
+      "second": "ok",
+      "context": "due to image immutability dev and ops separation of concerns create"
+     },
+     {
+      "at": 1276,
+      "text": "os",
+      "parakeet": "ok",
+      "second": "oestribution",
+      "context": "in the cloud cloud and os distribution portability runs on ubuntu"
+     },
+     {
+      "at": 1282,
+      "text": "rhel",
+      "parakeet": "abuboo ale core os onmis and",
+      "second": "ok",
+      "context": "distribution portability runs on ubuntu rhel coreos on premises on major"
+     },
+     {
+      "at": 1283,
+      "text": "coreos",
+      "parakeet": "abuboo ale core os onmis and",
+      "second": "ok",
+      "context": "portability runs on ubuntu rhel coreos on premises on major public"
+     },
+     {
+      "at": 1286,
+      "text": "on",
+      "parakeet": "abuboo ale core os onmis and",
+      "second": "ok",
+      "context": "ubuntu rhel coreos on premises on major public clouds and anywhere"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": [
+     [
+      "as an abbreviation results from counting the eight letters between the",
+      [
+       "in"
+      ],
+      [
+       "in"
+      ]
+     ],
+     [
+      "workloads replacing containers that fail if desired horizontal scaling scale your",
+      [
+       "desired"
+      ],
+      [
+       "desired",
+       "but"
+      ]
+     ],
+     [
+      "automatically based on cpu usage ipv four ipv six dual stack",
+      [
+       "four",
+       "i"
+      ],
+      [
+       "four",
+       "i"
+      ]
+     ],
+     [
+      "flexibility where it is important kubernetes does not limit the types",
+      [
+       "tinks"
+      ],
+      [
+       "include",
+       "kunkuber",
+       "nitz"
+      ]
+     ],
+     [
+      "more powerful robust resilient and extensible historical context for kubernetes let's",
+      [
+       "puong"
+      ],
+      [
+       "poem"
+      ]
+     ],
+     [
+      "machine resource isolation predictable application performance resource utilization high efficiency and",
+      [
+       "resource"
+      ],
+      [
+       "resource"
+      ]
+     ]
+    ]
+   },
+   "id": "d3"
+  },
+  {
+   "words": 1684,
+   "err1": 60,
+   "err2": 62,
+   "agreed": 44,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 1,
+   "repeats": 0,
+   "extra": 3,
+   "seconds": 728.1,
+   "silences": [],
+   "d_loud_db": -0.21,
+   "d_rate_pct": -2.1,
+   "d_pitch_st": 0.2,
+   "pitch_hz": 180,
+   "rate_syl_s": 4.4,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 52,
+      "text": "the",
+      "parakeet": "",
+      "second": "",
+      "context": "of building or buying it the reality is more complex many"
+     },
+     {
+      "at": 210,
+      "text": "in",
+      "parakeet": "puen",
+      "second": "when",
+      "context": "off the shelf cots software in plain language commercially available off"
+     },
+     {
+      "at": 338,
+      "text": "mandated",
+      "parakeet": "mandatus",
+      "second": "mandatus",
+      "context": "and services is promoted and mandated for use at the federal"
+     },
+     {
+      "at": 339,
+      "text": "for",
+      "parakeet": "mandatus",
+      "second": "mandatus",
+      "context": "services is promoted and mandated for use at the federal level"
+     },
+     {
+      "at": 340,
+      "text": "use",
+      "parakeet": "mandatus",
+      "second": "mandatus",
+      "context": "is promoted and mandated for use at the federal level to"
+     },
+     {
+      "at": 356,
+      "text": "acquisition",
+      "parakeet": "acrimlining",
+      "second": "eckermannlining",
+      "context": "to two laws the federal acquisition streamlining act of nineteen ninety four public"
+     },
+     {
+      "at": 357,
+      "text": "streamlining",
+      "parakeet": "acrimlining",
+      "second": "eckermannlining",
+      "context": "two laws the federal acquisition streamlining act of nineteen ninety four public law"
+     },
+     {
+      "at": 365,
+      "text": "to",
+      "parakeet": "fifty nine",
+      "second": "to fifty nine",
+      "context": "nineteen ninety four public law no one hundred three to two hundred fifty nine and the clinger cohen"
+     },
+     {
+      "at": 377,
+      "text": "one hundred four",
+      "parakeet": "fourteen",
+      "second": "one four",
+      "context": "of nineteen ninety six public law no one hundred four to one hundred six the federal government's"
+     },
+     {
+      "at": 446,
+      "text": "market",
+      "parakeet": "",
+      "second": "",
+      "context": "the pressures of a competitive market were expected to keep costs"
+     },
+     {
+      "at": 468,
+      "text": "inherently",
+      "parakeet": "inherent",
+      "second": "inherent",
+      "context": "objects but software is an inherently different kind of product with"
+     },
+     {
+      "at": 625,
+      "text": "that",
+      "parakeet": "it",
+      "second": "it",
+      "context": "agency has a unique need that is currently not served by"
+     },
+     {
+      "at": 743,
+      "text": "to",
+      "parakeet": "do",
+      "second": "do",
+      "context": "the shelf software umots why to avoid umots or beware customizing"
+     },
+     {
+      "at": 819,
+      "text": "we",
+      "parakeet": "",
+      "second": "by waii",
+      "context": "of a cots product's functionality we advise you to avoid umots"
+     },
+     {
+      "at": 844,
+      "text": "the",
+      "parakeet": "",
+      "second": "",
+      "context": "which is to not reinvent the wheel when you modify a"
+     },
+     {
+      "at": 845,
+      "text": "wheel",
+      "parakeet": "",
+      "second": "",
+      "context": "is to not reinvent the wheel when you modify a cots"
+     },
+     {
+      "at": 879,
+      "text": "it",
+      "parakeet": "",
+      "second": "",
+      "context": "and control for the buyer it typically results in your agency"
+     },
+     {
+      "at": 971,
+      "text": "that",
+      "parakeet": "",
+      "second": "",
+      "context": "minor modifications refer to those that do not significantly alter the"
+     },
+     {
+      "at": 986,
+      "text": "or",
+      "parakeet": "",
+      "second": "uncolon i am",
+      "context": "physical characteristics of an item or component or change the purpose"
+     },
+     {
+      "at": 987,
+      "text": "component",
+      "parakeet": "",
+      "second": "uncolon i am",
+      "context": "characteristics of an item or component or change the purpose of"
+     },
+     {
+      "at": 995,
+      "text": "far",
+      "parakeet": "for",
+      "second": "for a",
+      "context": "the purpose of a process far part two point one zero one you can avoid"
+     },
+     {
+      "at": 1051,
+      "text": "or",
+      "parakeet": "",
+      "second": "",
+      "context": "best served by custom software or by adapting agency processes to"
+     },
+     {
+      "at": 1057,
+      "text": "be",
+      "parakeet": "",
+      "second": "compaddle",
+      "context": "by adapting agency processes to be compatible with a cots product"
+     },
+     {
+      "at": 1094,
+      "text": "with",
+      "parakeet": "",
+      "second": "u m t",
+      "context": "needs you could end up with umots to avoid that outcome"
+     },
+     {
+      "at": 1161,
+      "text": "designed",
+      "parakeet": "",
+      "second": "",
+      "context": "what the software was originally designed to do the labor costs"
+     },
+     {
+      "at": 1164,
+      "text": "the",
+      "parakeet": "",
+      "second": "do",
+      "context": "was originally designed to do the labor costs to change the"
+     },
+     {
+      "at": 1189,
+      "text": "far",
+      "parakeet": "fart one hundred eleven me",
+      "second": "fart one one one me",
+      "context": "the product itself derived from far two point one zero one b typically customizing cots"
+     },
+     {
+      "at": 1190,
+      "text": "two point one zero one",
+      "parakeet": "fart one hundred eleven me",
+      "second": "fart one one one me",
+      "context": "product itself derived from far two point one zero one b typically customizing cots software"
+     },
+     {
+      "at": 1191,
+      "text": "b",
+      "parakeet": "fart one hundred eleven me",
+      "second": "fart one one one me",
+      "context": "itself derived from far two point one zero one b typically customizing cots software results"
+     },
+     {
+      "at": 1217,
+      "text": "as",
+      "parakeet": "pies",
+      "second": "pious",
+      "context": "of developers time and effort as a result the costs for"
+     },
+     {
+      "at": 1278,
+      "text": "umots",
+      "parakeet": "umotses stif",
+      "second": "umotses dife",
+      "context": "base cost the solution is umots if the vendor won't provide"
+     },
+     {
+      "at": 1279,
+      "text": "if",
+      "parakeet": "umotses stif",
+      "second": "umotses dife",
+      "context": "cost the solution is umots if the vendor won't provide an"
+     },
+     {
+      "at": 1302,
+      "text": "the",
+      "parakeet": "cot",
+      "second": "caught",
+      "context": "up with umots will modifying the cots software mean it can"
+     },
+     {
+      "at": 1303,
+      "text": "cots",
+      "parakeet": "cot",
+      "second": "caught",
+      "context": "with umots will modifying the cots software mean it can no"
+     },
+     {
+      "at": 1438,
+      "text": "if",
+      "parakeet": "aaf",
+      "second": "af",
+      "context": "implementation according to those terms if you can't find those examples"
+     },
+     {
+      "at": 1487,
+      "text": "to",
+      "parakeet": "",
+      "second": "govern",
+      "context": "they are being sold aggressively to government as an alternative to"
+     },
+     {
+      "at": 1488,
+      "text": "government",
+      "parakeet": "",
+      "second": "govern",
+      "context": "are being sold aggressively to government as an alternative to developing"
+     },
+     {
+      "at": 1516,
+      "text": "but",
+      "parakeet": "",
+      "second": "",
+      "context": "experience to manage custom software but these solutions often require custom"
+     },
+     {
+      "at": 1601,
+      "text": "that",
+      "parakeet": "that's",
+      "second": "that's",
+      "context": "code or low code platform that its core functionality can't do"
+     },
+     {
+      "at": 1602,
+      "text": "its",
+      "parakeet": "that's",
+      "second": "that's",
+      "context": "or low code platform that its core functionality can't do something"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 208,
+      "text": "cots",
+      "parakeet": "costs",
+      "second": "ok",
+      "context": "commercially available off the shelf cots software in plain language commercially"
+     },
+     {
+      "at": 366,
+      "text": "two hundred fifty nine",
+      "parakeet": "fifty nine",
+      "second": "ok",
+      "context": "public law no one hundred three to two hundred fifty nine and the clinger cohen act"
+     },
+     {
+      "at": 378,
+      "text": "to",
+      "parakeet": "fourteen",
+      "second": "ok",
+      "context": "nineteen ninety six public law no one hundred four to one hundred six the federal government's shift"
+     },
+     {
+      "at": 379,
+      "text": "one hundred six",
+      "parakeet": "ok",
+      "second": "one six",
+      "context": "public law no one hundred four to one hundred six the federal government's shift towards"
+     },
+     {
+      "at": 423,
+      "text": "rigorous",
+      "parakeet": "ok",
+      "second": "gurus",
+      "context": "software exempt from the more rigorous procurement processes the government uses"
+     },
+     {
+      "at": 683,
+      "text": "umots",
+      "parakeet": "",
+      "second": "ok",
+      "context": "unrecognizably modified off the shelf umots software if you buy a"
+     },
+     {
+      "at": 723,
+      "text": "test",
+      "parakeet": "tests",
+      "second": "ok",
+      "context": "more than minor use our test to find out you may"
+     },
+     {
+      "at": 820,
+      "text": "advise",
+      "parakeet": "",
+      "second": "ok",
+      "context": "a cots product's functionality we advise you to avoid umots it"
+     },
+     {
+      "at": 821,
+      "text": "you",
+      "parakeet": "",
+      "second": "ok",
+      "context": "cots product's functionality we advise you to avoid umots it increases"
+     },
+     {
+      "at": 822,
+      "text": "to",
+      "parakeet": "",
+      "second": "ok",
+      "context": "product's functionality we advise you to avoid umots it increases the"
+     },
+     {
+      "at": 823,
+      "text": "avoid",
+      "parakeet": "",
+      "second": "ok",
+      "context": "functionality we advise you to avoid umots it increases the risk"
+     },
+     {
+      "at": 824,
+      "text": "umots",
+      "parakeet": "",
+      "second": "ok",
+      "context": "we advise you to avoid umots it increases the risk of"
+     },
+     {
+      "at": 898,
+      "text": "lock",
+      "parakeet": "ok",
+      "second": "",
+      "context": "single vendor known as vendor lock in in the federal context"
+     },
+     {
+      "at": 899,
+      "text": "in",
+      "parakeet": "ok",
+      "second": "",
+      "context": "vendor known as vendor lock in in the federal context another"
+     },
+     {
+      "at": 924,
+      "text": "far",
+      "parakeet": "",
+      "second": "ok",
+      "context": "regulations the federal acquisition regulation far states that if it is"
+     },
+     {
+      "at": 926,
+      "text": "that",
+      "parakeet": "ok",
+      "second": "",
+      "context": "federal acquisition regulation far states that if it is necessary to"
+     },
+     {
+      "at": 950,
+      "text": "item",
+      "parakeet": "ok",
+      "second": "i dime",
+      "context": "a commercially off the shelf item by law only minor modifications"
+     },
+     {
+      "at": 985,
+      "text": "item",
+      "parakeet": "ok",
+      "second": "uncolon i am",
+      "context": "essential physical characteristics of an item or component or change the"
+     },
+     {
+      "at": 1006,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "caught",
+      "context": "the risk involved in customizing cots software if you use our"
+     },
+     {
+      "at": 1058,
+      "text": "compatible",
+      "parakeet": "ok",
+      "second": "compaddle",
+      "context": "adapting agency processes to be compatible with a cots product use"
+     },
+     {
+      "at": 1095,
+      "text": "umots",
+      "parakeet": "ok",
+      "second": "u m t",
+      "context": "you could end up with umots to avoid that outcome ask"
+     },
+     {
+      "at": 1194,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "caught",
+      "context": "far two point one zero one b typically customizing cots software results in both things"
+     },
+     {
+      "at": 1265,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "cost",
+      "context": "the base cost of the cots solution if the labor costs"
+     },
+     {
+      "at": 1386,
+      "text": "one",
+      "parakeet": "ok",
+      "second": "",
+      "context": "successfully implemented the cots solution one in a similar time frame"
+     },
+     {
+      "at": 1408,
+      "text": "when",
+      "parakeet": "ok",
+      "second": "",
+      "context": "the satisfaction of its users when it comes to cots software"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": [
+     [
+      "language commercially available off the shelf cots means software that is",
+      [
+       "kots"
+      ],
+      [
+       "cots"
+      ]
+     ],
+     [
+      "modified off the shelf umots software if you buy a commercially",
+      [
+       "i"
+      ],
+      [
+       "i"
+      ]
+     ],
+     [
+      "the vendor won't provide an itemized list of labor costs it's",
+      [
+       "list"
+      ],
+      [
+       "list"
+      ]
+     ]
+    ]
+   },
+   "id": "d4"
+  }
+ ]
+}

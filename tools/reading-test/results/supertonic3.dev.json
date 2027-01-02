@@ -1,0 +1,915 @@
+{
+ "engine": "supertonic3",
+ "total": {
+  "passages": 4,
+  "words": 6083,
+  "minutes": 42.5,
+  "wer": 1.5,
+  "wer2": 1.89,
+  "agreed": 1.1,
+  "skips": 1,
+  "skipped_words": 3,
+  "skips_unconfirmed": 1,
+  "repeats": 0,
+  "extra": 18,
+  "silences": 1,
+  "longest_silence": 2.9,
+  "d_loud_db": [
+   0.34,
+   0
+  ],
+  "d_rate_pct": [
+   1.6,
+   0
+  ],
+  "d_pitch_st": [
+   0.2,
+   0
+  ]
+ },
+ "passages": [
+  {
+   "words": 1604,
+   "err1": 20,
+   "err2": 23,
+   "agreed": 12,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 1,
+   "repeats": 0,
+   "extra": 5,
+   "seconds": 624.7,
+   "silences": [],
+   "d_loud_db": -0.54,
+   "d_rate_pct": 1.2,
+   "d_pitch_st": -0.2,
+   "pitch_hz": 184,
+   "rate_syl_s": 4.52,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 213,
+      "text": "says",
+      "parakeet": "sayres",
+      "second": "sares is",
+      "context": "and boardinghouse keepers and here says the report to the legislature"
+     },
+     {
+      "at": 748,
+      "text": "are",
+      "parakeet": "",
+      "second": "a",
+      "context": "garden a court plenty such are yet to be found in"
+     },
+     {
+      "at": 1059,
+      "text": "one hundred seventy five thousand eight hundred sixteen",
+      "parakeet": "one hundred sardaf sanzit sixteen",
+      "second": "one hundred of sardadath senzit six teens",
+      "context": "was at the rate of one hundred seventy five thousand eight hundred sixteen swine roamed the streets and"
+     },
+     {
+      "at": 1204,
+      "text": "one",
+      "parakeet": "on",
+      "second": "on",
+      "context": "ten loads of manure or one room twelve times twelve with"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 533,
+      "text": "is",
+      "parakeet": "ok",
+      "second": "as",
+      "context": "clammy cellars yet so illogical is human greed that at a"
+     },
+     {
+      "at": 651,
+      "text": "suit",
+      "parakeet": "ok",
+      "second": "seat",
+      "context": "in the front house followed suit if the brick walls were"
+     },
+     {
+      "at": 767,
+      "text": "worse",
+      "parakeet": "warse",
+      "second": "ok",
+      "context": "of the original rear tenements worse was to follow it was"
+     },
+     {
+      "at": 776,
+      "text": "estate",
+      "parakeet": "ok",
+      "second": "a state",
+      "context": "it was soon perceived by estate owners and agents of property"
+     },
+     {
+      "at": 818,
+      "text": "of",
+      "parakeet": "by",
+      "second": "ok",
+      "context": "four walls blocks were rented of real estate owners or purchased"
+     },
+     {
+      "at": 889,
+      "text": "thousand",
+      "parakeet": "ok",
+      "second": "thousandth",
+      "context": "hundred ninety five to the thousand of population which forced the"
+     },
+     {
+      "at": 1077,
+      "text": "tenement",
+      "parakeet": "tenment",
+      "second": "ok",
+      "context": "of a child in a tenement was registered at the bureau"
+     },
+     {
+      "at": 1137,
+      "text": "a",
+      "parakeet": "ok",
+      "second": "as",
+      "context": "enough human beings to people a city and enough human labor"
+     },
+     {
+      "at": 1202,
+      "text": "manure",
+      "parakeet": "menure",
+      "second": "ok",
+      "context": "eight or ten loads of manure or one room twelve times"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": [
+     [
+      "was the rear house infamous ever after in our city's history",
+      [
+       "after"
+      ],
+      [
+       "after"
+      ]
+     ],
+     [
+      "street and they soon became filled from cellar to garret with",
+      [
+       "from"
+      ],
+      [
+       "from"
+      ]
+     ],
+     [
+      "privation and ignorance were left to work out their invariable results",
+      [
+       "work",
+       "out"
+      ],
+      [
+       "work",
+       "out"
+      ]
+     ],
+     [
+      "containing human life within four walls blocks were rented of real",
+      [
+       "the"
+      ],
+      [
+       "a"
+      ]
+     ]
+    ]
+   },
+   "id": "d1"
+  },
+  {
+   "words": 1433,
+   "err1": 9,
+   "err2": 11,
+   "agreed": 5,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 2,
+   "seconds": 535.0,
+   "silences": [],
+   "d_loud_db": -0.13,
+   "d_rate_pct": -1.6,
+   "d_pitch_st": -0.2,
+   "pitch_hz": 184,
+   "rate_syl_s": 4.8,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 117,
+      "text": "month",
+      "parakeet": "",
+      "second": "",
+      "context": "paid not by the year month week or day but by"
+     },
+     {
+      "at": 980,
+      "text": "and",
+      "parakeet": "",
+      "second": "",
+      "context": "was a perfectly different thing and capable of being created anew"
+     },
+     {
+      "at": 1412,
+      "text": "to",
+      "parakeet": "",
+      "second": "",
+      "context": "even the best were liable to be out of sorts sometimes"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 187,
+      "text": "dipsomania",
+      "parakeet": "ok",
+      "second": "",
+      "context": "inquiring tenderly after her poor dipsomania mahaina answered that it was"
+     },
+     {
+      "at": 552,
+      "text": "zulora",
+      "parakeet": "",
+      "second": "ok",
+      "context": "and with a look towards zulora oh mamma answered zulora pretending"
+     },
+     {
+      "at": 593,
+      "text": "with",
+      "parakeet": "ok",
+      "second": "where",
+      "context": "remember staying in the house with her for a whole month"
+     },
+     {
+      "at": 594,
+      "text": "her",
+      "parakeet": "ok",
+      "second": "where",
+      "context": "staying in the house with her for a whole month last"
+     },
+     {
+      "at": 782,
+      "text": "bodily",
+      "parakeet": "ok",
+      "second": "bod ottly",
+      "context": "mahaina was a person whose bodily health would be excellent if"
+     },
+     {
+      "at": 917,
+      "text": "to",
+      "parakeet": "ok",
+      "second": "",
+      "context": "by the mistaken views presented to them during childhood from generation"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": [
+     [
+      "in shoals to call upon me one of these persons was",
+      [
+       "when"
+      ],
+      [
+       "when"
+      ]
+     ],
+     [
+      "sometimes takes poppy juice well then perhaps she does drink sometimes",
+      [
+       "perhaps"
+      ],
+      [
+       "perhaps"
+      ]
+     ]
+    ]
+   },
+   "id": "d2"
+  },
+  {
+   "words": 1362,
+   "err1": 13,
+   "err2": 22,
+   "agreed": 9,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 5,
+   "seconds": 653.8,
+   "silences": [],
+   "d_loud_db": 0.55,
+   "d_rate_pct": -5.2,
+   "d_pitch_st": -0.2,
+   "pitch_hz": 184,
+   "rate_syl_s": 4.73,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 31,
+      "text": "the",
+      "parakeet": "thus",
+      "second": "thus",
+      "context": "letters between the k and the s google open sourced the"
+     },
+     {
+      "at": 32,
+      "text": "s",
+      "parakeet": "thus",
+      "second": "thus",
+      "context": "between the k and the s google open sourced the kubernetes"
+     },
+     {
+      "at": 136,
+      "text": "kubernetes",
+      "parakeet": "",
+      "second": "",
+      "context": "kubernetes comes to the rescue kubernetes provides you with a framework"
+     },
+     {
+      "at": 1001,
+      "text": "vms",
+      "parakeet": "",
+      "second": "",
+      "context": "to run multiple virtual machines vms on a single physical server's"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 14,
+      "text": "helmsman",
+      "parakeet": "ok",
+      "second": "helmsmen",
+      "context": "kubernetes originates from greek meaning helmsman or pilot kubernetes as an"
+     },
+     {
+      "at": 183,
+      "text": "kubernetes",
+      "parakeet": "ok",
+      "second": "dot grenades",
+      "context": "service discovery and load balancing kubernetes can expose a container using"
+     },
+     {
+      "at": 327,
+      "text": "ram",
+      "parakeet": "",
+      "second": "ok",
+      "context": "how much cpu and memory ram each container needs kubernetes can"
+     },
+     {
+      "at": 420,
+      "text": "batch",
+      "parakeet": "ok",
+      "second": "dot",
+      "context": "secrets in your stack configuration batch execution in addition to services"
+     },
+     {
+      "at": 637,
+      "text": "ci",
+      "parakeet": "ok",
+      "second": "",
+      "context": "continuous integration delivery and deployment ci cd workflows are determined by"
+     },
+     {
+      "at": 638,
+      "text": "cd",
+      "parakeet": "ok",
+      "second": "",
+      "context": "integration delivery and deployment ci cd workflows are determined by organization"
+     },
+     {
+      "at": 664,
+      "text": "buses",
+      "parakeet": "ok",
+      "second": "buzzes",
+      "context": "as middleware for example message buses data processing frameworks for example"
+     },
+     {
+      "at": 746,
+      "text": "jsonnet",
+      "parakeet": "ok",
+      "second": "gizunet",
+      "context": "configuration language system for example jsonnet it provides a declarative api"
+     },
+     {
+      "at": 805,
+      "text": "do",
+      "parakeet": "ok",
+      "second": "duet",
+      "context": "of a defined workflow first do a then b then c"
+     },
+     {
+      "at": 806,
+      "text": "a",
+      "parakeet": "ok",
+      "second": "duet",
+      "context": "a defined workflow first do a then b then c in"
+     },
+     {
+      "at": 1104,
+      "text": "era",
+      "parakeet": "ok",
+      "second": "error",
+      "context": "the virtualized hardware container deployment era containers are similar to vms"
+     },
+     {
+      "at": 1217,
+      "text": "and",
+      "parakeet": "",
+      "second": "ok",
+      "context": "due to image immutability dev and ops separation of concerns create"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": [
+     [
+      "an abbreviation results from counting the eight letters between the k",
+      [
+       "e"
+      ],
+      [
+       "e"
+      ]
+     ],
+     [
+      "kubernetes and what it can do containers are a good way",
+      [
+       "to"
+      ],
+      [
+       "to"
+      ]
+     ],
+     [
+      "replacing containers that fail if desired horizontal scaling scale your application",
+      [
+       "to"
+      ],
+      [
+       "to"
+      ]
+     ],
+     [
+      "not deploy source code and does not build your application continuous",
+      [
+       "not"
+      ],
+      [
+       "not"
+      ]
+     ],
+     [
+      "a cluster of disposable virtual machines each vm is a full",
+      [
+       "and"
+      ],
+      [
+       "at"
+      ]
+     ]
+    ]
+   },
+   "id": "d3"
+  },
+  {
+   "words": 1684,
+   "err1": 49,
+   "err2": 59,
+   "agreed": 41,
+   "skips": 1,
+   "skipped_words": 3,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 6,
+   "seconds": 734.6,
+   "silences": [
+    2.9
+   ],
+   "d_loud_db": 0.05,
+   "d_rate_pct": 1.6,
+   "d_pitch_st": 0.0,
+   "pitch_hz": 184,
+   "rate_syl_s": 4.54,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 11,
+      "text": "cots",
+      "parakeet": "cotis",
+      "second": "codis",
+      "context": "commercially available off the shelf cots and custom software will help"
+     },
+     {
+      "at": 218,
+      "text": "cots",
+      "parakeet": "kot s",
+      "second": "coat es",
+      "context": "commercially available off the shelf cots means software that is sold"
+     },
+     {
+      "at": 237,
+      "text": "cots",
+      "parakeet": "cotis",
+      "second": "coat to",
+      "context": "sold to any other consumer cots software is designed to do"
+     },
+     {
+      "at": 257,
+      "text": "cots",
+      "parakeet": "cotis",
+      "second": "cotti's",
+      "context": "needs and preferences configuration of cots software means making changes to"
+     },
+     {
+      "at": 321,
+      "text": "cots",
+      "parakeet": "koti",
+      "second": "koti",
+      "context": "your needs some background on cots software and its benefits cots"
+     },
+     {
+      "at": 361,
+      "text": "public",
+      "parakeet": "",
+      "second": "one o three",
+      "context": "acquisition streamlining act of nineteen ninety four public law no one hundred three to two hundred fifty nine"
+     },
+     {
+      "at": 362,
+      "text": "law",
+      "parakeet": "",
+      "second": "one o three",
+      "context": "streamlining act of nineteen ninety four public law no one hundred three to two hundred fifty nine and"
+     },
+     {
+      "at": 363,
+      "text": "no",
+      "parakeet": "",
+      "second": "one o three",
+      "context": "act of nineteen ninety four public law no one hundred three to two hundred fifty nine and the"
+     },
+     {
+      "at": 417,
+      "text": "cots",
+      "parakeet": "soft",
+      "second": "kokot soft soft were",
+      "context": "they made commercial items like cots software exempt from the more"
+     },
+     {
+      "at": 498,
+      "text": "cots",
+      "parakeet": "kotst",
+      "second": "cost costs",
+      "context": "commercial market when to choose cots cots is the right choice"
+     },
+     {
+      "at": 533,
+      "text": "effort",
+      "parakeet": "efforts",
+      "second": "efforts",
+      "context": "waste of time money and effort since existing cots email systems"
+     },
+     {
+      "at": 536,
+      "text": "cots",
+      "parakeet": "kautzis",
+      "second": "cotsis",
+      "context": "money and effort since existing cots email systems come with a"
+     },
+     {
+      "at": 694,
+      "text": "cots",
+      "parakeet": "",
+      "second": "coteast",
+      "context": "commercially available off the shelf cots product and then modify it"
+     },
+     {
+      "at": 838,
+      "text": "cots",
+      "parakeet": "catis",
+      "second": "cateus",
+      "context": "eliminates the primary benefit of cots which is to not reinvent"
+     },
+     {
+      "at": 850,
+      "text": "cots",
+      "parakeet": "catis",
+      "second": "cateus",
+      "context": "wheel when you modify a cots product it becomes difficult and"
+     },
+     {
+      "at": 911,
+      "text": "cots",
+      "parakeet": "cotias",
+      "second": "katiya",
+      "context": "to avoid extensive modification of cots software is that you aren't"
+     },
+     {
+      "at": 924,
+      "text": "far",
+      "parakeet": "fr",
+      "second": "f r",
+      "context": "regulations the federal acquisition regulation far states that if it is"
+     },
+     {
+      "at": 995,
+      "text": "far",
+      "parakeet": "fr two twenty one",
+      "second": "f r two twenty one one one",
+      "context": "the purpose of a process far part two point one zero one you can avoid"
+     },
+     {
+      "at": 996,
+      "text": "part",
+      "parakeet": "fr two twenty one",
+      "second": "f r two twenty one one one",
+      "context": "purpose of a process far part two point one zero one you can avoid the"
+     },
+     {
+      "at": 997,
+      "text": "two point one zero one",
+      "parakeet": "fr two twenty one",
+      "second": "f r two twenty one one one",
+      "context": "of a process far part two point one zero one you can avoid the risk"
+     },
+     {
+      "at": 1006,
+      "text": "cots",
+      "parakeet": "kotat's",
+      "second": "cot ats",
+      "context": "the risk involved in customizing cots software if you use our"
+     },
+     {
+      "at": 1069,
+      "text": "umots",
+      "parakeet": "umas",
+      "second": "umas",
+      "context": "risk mitigation prototyping testing for umots if you're thinking about acquiring"
+     },
+     {
+      "at": 1076,
+      "text": "cots",
+      "parakeet": "code",
+      "second": "code",
+      "context": "you're thinking about acquiring a cots solution that would need any"
+     },
+     {
+      "at": 1117,
+      "text": "cots",
+      "parakeet": "cotus",
+      "second": "codis",
+      "context": "software code to enable the cots product to meet your requirements"
+     },
+     {
+      "at": 1190,
+      "text": "two point one zero one",
+      "parakeet": "tum one n one",
+      "second": "tomb one none one",
+      "context": "product itself derived from far two point one zero one b typically customizing cots software"
+     },
+     {
+      "at": 1265,
+      "text": "cots",
+      "parakeet": "catia",
+      "second": "cautia",
+      "context": "the base cost of the cots solution if the labor costs"
+     },
+     {
+      "at": 1279,
+      "text": "if",
+      "parakeet": "",
+      "second": "",
+      "context": "cost the solution is umots if the vendor won't provide an"
+     },
+     {
+      "at": 1303,
+      "text": "cots",
+      "parakeet": "cotis",
+      "second": "koti's",
+      "context": "with umots will modifying the cots software mean it can no"
+     },
+     {
+      "at": 1341,
+      "text": "cots",
+      "parakeet": "caus",
+      "second": "cauius",
+      "context": "yes it fails is the cots vendor being unclear about the"
+     },
+     {
+      "at": 1360,
+      "text": "and",
+      "parakeet": "an",
+      "second": "an",
+      "context": "data or about ownership of and access to government data or"
+     },
+     {
+      "at": 1400,
+      "text": "three",
+      "parakeet": "free",
+      "second": "free",
+      "context": "you're planning two within budget three and to the satisfaction of"
+     },
+     {
+      "at": 1412,
+      "text": "cots",
+      "parakeet": "cotis",
+      "second": "kottia's",
+      "context": "users when it comes to cots software you should expect to"
+     },
+     {
+      "at": 1599,
+      "text": "code",
+      "parakeet": "",
+      "second": "",
+      "context": "a no code or low code platform that its core functionality"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 208,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "coat des",
+      "context": "commercially available off the shelf cots software in plain language commercially"
+     },
+     {
+      "at": 356,
+      "text": "acquisition",
+      "parakeet": "ok",
+      "second": "acquisitions",
+      "context": "to two laws the federal acquisition streamlining act of nineteen ninety four public"
+     },
+     {
+      "at": 365,
+      "text": "to",
+      "parakeet": "",
+      "second": "ok",
+      "context": "nineteen ninety four public law no one hundred three to two hundred fifty nine and the clinger cohen"
+     },
+     {
+      "at": 377,
+      "text": "one hundred four",
+      "parakeet": "eleven o four",
+      "second": "ok",
+      "context": "of nineteen ninety six public law no one hundred four to one hundred six the federal government's"
+     },
+     {
+      "at": 378,
+      "text": "to",
+      "parakeet": "eleven o four",
+      "second": "ok",
+      "context": "nineteen ninety six public law no one hundred four to one hundred six the federal government's shift"
+     },
+     {
+      "at": 418,
+      "text": "software",
+      "parakeet": "ok",
+      "second": "kokot soft soft were",
+      "context": "made commercial items like cots software exempt from the more rigorous"
+     },
+     {
+      "at": 499,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "cost costs",
+      "context": "market when to choose cots cots is the right choice for"
+     },
+     {
+      "at": 557,
+      "text": "custom",
+      "parakeet": "",
+      "second": "ok",
+      "context": "use to meet its needs custom software custom software refers to"
+     },
+     {
+      "at": 558,
+      "text": "software",
+      "parakeet": "",
+      "second": "ok",
+      "context": "to meet its needs custom software custom software refers to software"
+     },
+     {
+      "at": 763,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "kaut's",
+      "context": "government agencies to choose a cots product and then modify it"
+     },
+     {
+      "at": 816,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "codis",
+      "context": "or incomplete explanations of a cots product's functionality we advise you"
+     },
+     {
+      "at": 1061,
+      "text": "cots",
+      "parakeet": "cost",
+      "second": "ok",
+      "context": "to be compatible with a cots product use risk mitigation prototyping"
+     },
+     {
+      "at": 1095,
+      "text": "umots",
+      "parakeet": "umas",
+      "second": "ok",
+      "context": "you could end up with umots to avoid that outcome ask"
+     },
+     {
+      "at": 1194,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "caught sought",
+      "context": "far two point one zero one b typically customizing cots software results in both things"
+     },
+     {
+      "at": 1561,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "coates",
+      "context": "of failure as with any cots product these solutions can be"
+     }
+    ],
+    "skips": [
+     [
+      "public law no one hundred three to",
+      [
+       361,
+       365,
+       4
+      ],
+      [
+       361,
+       363,
+       3
+      ]
+     ]
+    ],
+    "repeats": [],
+    "extra": [
+     [
+      "commercially available off the shelf cots means software that is sold",
+      [
+       "s"
+      ],
+      [
+       "es"
+      ]
+     ],
+     [
+      "and services is promoted and mandated for use at the federal",
+      [
+       "for",
+       "use"
+      ],
+      [
+       "for",
+       "use"
+      ]
+     ],
+     [
+      "far two point one zero one b typically customizing cots software results in both things",
+      [
+       "sat's"
+      ],
+      [
+       "sought"
+      ]
+     ],
+     [
+      "organization successfully implemented the cots solution one in a similar time",
+      [
+       "e"
+      ],
+      [
+       "e",
+       "one"
+      ]
+     ],
+     [
+      "government as an alternative to developing custom software applications this is",
+      [
+       "pink"
+      ],
+      [
+       "pink"
+      ]
+     ]
+    ]
+   },
+   "id": "d4"
+  }
+ ]
+}

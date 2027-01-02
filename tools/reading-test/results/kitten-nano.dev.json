@@ -1,0 +1,347 @@
+{
+ "engine": "kitten-nano",
+ "total": {
+  "passages": 4,
+  "words": 6083,
+  "minutes": 41.6,
+  "wer": 0.26,
+  "wer2": 0.44,
+  "agreed": 0.18,
+  "skips": 0,
+  "skipped_words": 0,
+  "skips_unconfirmed": 0,
+  "repeats": 0,
+  "extra": 0,
+  "silences": 0,
+  "longest_silence": 0,
+  "d_loud_db": [
+   0.08,
+   0
+  ],
+  "d_rate_pct": [
+   1.5,
+   0
+  ],
+  "d_pitch_st": [
+   0.4,
+   1
+  ]
+ },
+ "passages": [
+  {
+   "words": 1604,
+   "err1": 8,
+   "err2": 14,
+   "agreed": 8,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 594.3,
+   "silences": [],
+   "d_loud_db": -0.05,
+   "d_rate_pct": 4.7,
+   "d_pitch_st": 0.4,
+   "pitch_hz": 182,
+   "rate_syl_s": 4.2,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 244,
+      "text": "poor",
+      "parakeet": "",
+      "second": "",
+      "context": "to that class of industrious poor whose small earnings limited their"
+     },
+     {
+      "at": 515,
+      "text": "that",
+      "parakeet": "outed",
+      "second": "outed",
+      "context": "sheltering not the miserable hordes that crowded beneath smouldering water rotted"
+     },
+     {
+      "at": 516,
+      "text": "crowded",
+      "parakeet": "outed",
+      "second": "outed",
+      "context": "not the miserable hordes that crowded beneath smouldering water rotted roofs"
+     },
+     {
+      "at": 897,
+      "text": "of",
+      "parakeet": "iddy",
+      "second": "idi",
+      "context": "which forced the general mortality of the city up from one"
+     },
+     {
+      "at": 898,
+      "text": "the",
+      "parakeet": "iddy",
+      "second": "idi",
+      "context": "forced the general mortality of the city up from one in"
+     },
+     {
+      "at": 899,
+      "text": "city",
+      "parakeet": "iddy",
+      "second": "idi",
+      "context": "the general mortality of the city up from one in forty one point eight three"
+     },
+     {
+      "at": 946,
+      "text": "hundred",
+      "parakeet": "",
+      "second": "",
+      "context": "in which are lodged several hundred people that have a pro"
+     },
+     {
+      "at": 1059,
+      "text": "one hundred seventy five thousand eight hundred sixteen",
+      "parakeet": "seventeen thousand five hundred sixteen",
+      "second": "one seven five hundred sixteen",
+      "context": "was at the rate of one hundred seventy five thousand eight hundred sixteen swine roamed the streets and"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 905,
+      "text": "in",
+      "parakeet": "ok",
+      "second": "and",
+      "context": "up from one in forty one point eight three in eighteen fifteen to one in twenty seven point three three"
+     },
+     {
+      "at": 911,
+      "text": "in",
+      "parakeet": "ok",
+      "second": "and",
+      "context": "eighteen fifteen to one in twenty seven point three three in eighteen fifty five a year of unusual"
+     },
+     {
+      "at": 1212,
+      "text": "living",
+      "parakeet": "ok",
+      "second": "vignen",
+      "context": "times twelve with five families living in it comprising twenty persons"
+     },
+     {
+      "at": 1213,
+      "text": "in",
+      "parakeet": "ok",
+      "second": "vignen",
+      "context": "twelve with five families living in it comprising twenty persons of"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d1"
+  },
+  {
+   "words": 1433,
+   "err1": 3,
+   "err2": 2,
+   "agreed": 1,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 515.5,
+   "silences": [],
+   "d_loud_db": -0.11,
+   "d_rate_pct": -1.3,
+   "d_pitch_st": 1.18,
+   "pitch_hz": 176,
+   "rate_syl_s": 4.4,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 1246,
+      "text": "or",
+      "parakeet": "for",
+      "second": "for",
+      "context": "an intimate acquaintance of months or years even then the shrewdest"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 552,
+      "text": "zulora",
+      "parakeet": "ok",
+      "second": "",
+      "context": "and with a look towards zulora oh mamma answered zulora pretending"
+     },
+     {
+      "at": 825,
+      "text": "imputation",
+      "parakeet": "mutation",
+      "second": "ok",
+      "context": "work and left some serious imputation upon her constitution at last"
+     },
+     {
+      "at": 1057,
+      "text": "with",
+      "parakeet": "",
+      "second": "ok",
+      "context": "inevitable it should be attended with compassion surely if the unfortunate"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d2"
+  },
+  {
+   "words": 1362,
+   "err1": 1,
+   "err2": 4,
+   "agreed": 1,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 667.1,
+   "silences": [],
+   "d_loud_db": -0.06,
+   "d_rate_pct": -1.7,
+   "d_pitch_st": 0.4,
+   "pitch_hz": 182,
+   "rate_syl_s": 4.3,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 1218,
+      "text": "ops",
+      "parakeet": "opis",
+      "second": "oppie's",
+      "context": "to image immutability dev and ops separation of concerns create application"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 805,
+      "text": "do",
+      "parakeet": "ok",
+      "second": "duet",
+      "context": "of a defined workflow first do a then b then c"
+     },
+     {
+      "at": 806,
+      "text": "a",
+      "parakeet": "ok",
+      "second": "duet",
+      "context": "a defined workflow first do a then b then c in"
+     },
+     {
+      "at": 1001,
+      "text": "vms",
+      "parakeet": "ok",
+      "second": "",
+      "context": "to run multiple virtual machines vms on a single physical server's"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d3"
+  },
+  {
+   "words": 1684,
+   "err1": 4,
+   "err2": 7,
+   "agreed": 1,
+   "skips": 0,
+   "skipped_words": 0,
+   "skips_unconfirmed": 0,
+   "repeats": 0,
+   "extra": 0,
+   "seconds": 721.0,
+   "silences": [],
+   "d_loud_db": -0.1,
+   "d_rate_pct": 0.8,
+   "d_pitch_st": 0.2,
+   "pitch_hz": 184,
+   "rate_syl_s": 4.16,
+   "detail": {
+    "both_wrong": [
+     {
+      "at": 997,
+      "text": "two point one zero one",
+      "parakeet": "two point one in one",
+      "second": "two point one's in one",
+      "context": "of a process far part two point one zero one you can avoid the risk"
+     }
+    ],
+    "only_one": [
+     {
+      "at": 378,
+      "text": "to",
+      "parakeet": "",
+      "second": "ok",
+      "context": "nineteen ninety six public law no one hundred four to one hundred six the federal government's shift"
+     },
+     {
+      "at": 722,
+      "text": "our",
+      "parakeet": "or",
+      "second": "ok",
+      "context": "are more than minor use our test to find out you"
+     },
+     {
+      "at": 745,
+      "text": "umots",
+      "parakeet": "umas",
+      "second": "ok",
+      "context": "software umots why to avoid umots or beware customizing cots umots"
+     },
+     {
+      "at": 924,
+      "text": "far",
+      "parakeet": "ok",
+      "second": "",
+      "context": "regulations the federal acquisition regulation far states that if it is"
+     },
+     {
+      "at": 1006,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "katz",
+      "context": "the risk involved in customizing cots software if you use our"
+     },
+     {
+      "at": 1190,
+      "text": "two point one zero one",
+      "parakeet": "ok",
+      "second": "two point one sin one",
+      "context": "product itself derived from far two point one zero one b typically customizing cots software"
+     },
+     {
+      "at": 1265,
+      "text": "cots",
+      "parakeet": "ok",
+      "second": "cuts",
+      "context": "the base cost of the cots solution if the labor costs"
+     },
+     {
+      "at": 1360,
+      "text": "and",
+      "parakeet": "ok",
+      "second": "an",
+      "context": "data or about ownership of and access to government data or"
+     }
+    ],
+    "skips": [],
+    "repeats": [],
+    "extra": []
+   },
+   "id": "d4"
+  }
+ ]
+}
