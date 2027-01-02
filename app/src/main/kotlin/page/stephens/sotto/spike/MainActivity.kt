@@ -27,7 +27,7 @@ import page.stephens.sotto.engine.narrate.DiagnosticResult
 import page.stephens.sotto.shell.service.InAppNarrationService
 import page.stephens.sotto.shell.service.NarrationCoordinatorProvider
 import page.stephens.sotto.shell.synth.PhononSynthesizer
-import page.stephens.sotto.shell.synth.PhononVoices
+import page.stephens.sotto.shell.synth.VoiceEngine
 import java.io.File
 
 class MainActivity : Activity() {
@@ -41,14 +41,14 @@ class MainActivity : Activity() {
     // Phonon fixes its thread count for the life of the process, so the choices are saved:
     // after "Kill process" the Lab opens again with the count that was asked for.
     private val settings by lazy { getSharedPreferences("lab", MODE_PRIVATE) }
-    private var phonon = false
-    private var threads = KOKORO_THREADS
+    private var engine = VoiceEngine.KOKORO
+    private var threads = VoiceEngine.KOKORO.threads
     private var lastAudio: DiagnosticEvent.Audio? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        phonon = PhononVoices.offered.isNotEmpty() && settings.getBoolean("phonon", false)
+        engine = VoiceEngine.offered.firstOrNull { it.name == settings.getString("engine", null) } ?: VoiceEngine.KOKORO
         threads = savedThreads()
         status = TextView(this).apply { text = "Lab ready"; textSize = 15f; setPadding(24, 24, 24, 8) }
         log = TextView(this).apply { textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE; setPadding(24, 8, 24, 24); setTextIsSelectable(true) }
@@ -66,19 +66,19 @@ class MainActivity : Activity() {
             text = threadsLabel()
             setOnClickListener { request(DiagnosticRequest.Threads(if (threads > 1) threads - 1 else 4)) }
         }
-        val engine = Button(this).apply {
+        val btnEngine = Button(this).apply {
             text = engineLabel()
-            isEnabled = PhononVoices.offered.isNotEmpty()
+            isEnabled = VoiceEngine.offered.size > 1
             setOnClickListener {
-                phonon = !phonon
-                settings.edit().putBoolean("phonon", phonon).apply()
+                engine = VoiceEngine.offered.let { it[(it.indexOf(engine) + 1) % it.size] }
+                settings.edit().putString("engine", engine.name).apply()
                 text = engineLabel()
                 line(engineLabel())
                 request(DiagnosticRequest.Threads(savedThreads()))
             }
         }
         val setup = LinearLayout(this).apply {
-            listOf(engine, btnThreads).forEach {
+            listOf(btnEngine, btnThreads).forEach {
                 addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             }
         }
@@ -172,18 +172,21 @@ class MainActivity : Activity() {
     }
 
     private fun measure(loops: Int = Int.MAX_VALUE, minutes: Int = 0) =
-        if (phonon) DiagnosticRequest.Measure(TEXT, loops, minutes, voiceId = PHONON_VOICE)
-        else DiagnosticRequest.Measure(TEXT, loops, minutes)
+        when (engine) {
+            VoiceEngine.KOKORO -> DiagnosticRequest.Measure(TEXT, loops, minutes)
+            VoiceEngine.KOKORO_FAST -> DiagnosticRequest.Measure(TEXT, loops, minutes, voiceId = "kf_lab")
+            VoiceEngine.PHONON -> DiagnosticRequest.Measure(TEXT, loops, minutes, voiceId = "ph_harper")
+        }
 
-    private fun engineLabel() = "Engine: ${if (phonon) "Phonon" else "Kokoro"}"
+    private fun engineLabel() = "Engine: ${if (VoiceEngine.offered.size > 1) engine.label else "Kokoro"}"
     private fun threadsLabel() = "Threads: $threads"
-    private fun threadsKey() = if (phonon) "threads.phonon" else "threads.kokoro"
+    private fun threadsKey() = "threads.${engine.name}"
     private fun savedThreads() =
-        settings.getInt(threadsKey(), if (phonon) PhononSynthesizer.THREADS else KOKORO_THREADS).coerceIn(1, 4)
+        settings.getInt(threadsKey(), engine.threads).coerceIn(1, 4)
 
     private fun configured(): String {
         val fixed = PhononSynthesizer.fixedThreads
-        return if (phonon && fixed != null && fixed != threads) {
+        return if (engine == VoiceEngine.PHONON && fixed != null && fixed != threads) {
             "Phonon already runs with $fixed threads. Tap Kill process, then open the Lab again to use $threads."
         } else "Threads: $threads configured"
     }
@@ -210,9 +213,6 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        private const val KOKORO_THREADS = 4
-        private const val PHONON_VOICE = "ph_harper"
-
         private val TEXT = buildString {
             repeat(8) { i ->
                 append("Section $i. ")

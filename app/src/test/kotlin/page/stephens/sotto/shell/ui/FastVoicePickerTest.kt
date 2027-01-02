@@ -52,21 +52,28 @@ class FastVoicePickerTest {
     fun `fast voices are labelled, offered only by a build that carries them, and not the default`() {
         val carried = if (BuildConfig.PHONON) PhononVoices.all.size else 0
         compose.onAllNodesWithText("fast voice", substring = true).assertCountEquals(carried)
+        compose.onAllNodesWithText("faster Kokoro", substring = true).assertCountEquals(if (BuildConfig.PHONON) 1 else 0)
         compose.onAllNodesWithText("chosen").assertCountEquals(1)
         compose.onNodeWithText("about 1 min to narrate", substring = true).assertExists()
     }
 
+    // Heart starts chosen, so "choose" 0 to 5 are the other Kokoro voices, 6 is the faster Heart, then Phonon's.
     @Test
-    fun `a chosen fast voice is saved and claims no speed before it is timed`() {
+    fun `a chosen Phonon voice is saved and claims no speed before it is timed`() =
+        choose(6 + PhononVoices.all.size, PhononVoices.all.last().id)
+
+    @Test
+    fun `the faster Kokoro is saved as its own voice and claims no speed before it is timed`() = choose(6, "kf_heart")
+
+    private fun choose(position: Int, voiceId: String) {
         assumeTrue(BuildConfig.PHONON)
-        // Heart starts chosen, so the last "choose" is the last fast voice.
-        compose.onAllNodesWithText("choose")[5 + PhononVoices.all.size].performScrollTo().performClick()
+        compose.onAllNodesWithText("choose")[position].performScrollTo().performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("not timed on this phone yet", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Narrate").performScrollTo().performClick()
         val db = SottoDatabase.open(compose.activity)
         compose.waitUntil(10_000) { runBlocking(Dispatchers.IO) { db.orations().all().isNotEmpty() } }
-        assertEquals(PhononVoices.all.last().id, runBlocking(Dispatchers.IO) { db.orations().all().single().voiceId })
+        assertEquals(voiceId, runBlocking(Dispatchers.IO) { db.orations().all().single().voiceId })
     }
 }

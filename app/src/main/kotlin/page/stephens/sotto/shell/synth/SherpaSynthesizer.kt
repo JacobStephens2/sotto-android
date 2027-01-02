@@ -11,6 +11,7 @@ import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import page.stephens.sotto.BuildConfig
 import page.stephens.sotto.engine.narrate.EngineInfo
 import page.stephens.sotto.engine.narrate.ManagedSynthesizer
 import java.io.File
@@ -19,6 +20,7 @@ class SherpaSynthesizer(
     context: Context,
     private val numThreads: Int = 4,
     private val sidOf: (String) -> Int = DEFAULT_SIDS,
+    private val modelAsset: String = BuildConfig.MODEL_ASSET,
 ) : ManagedSynthesizer {
 
     private val tts: OfflineTts
@@ -30,7 +32,7 @@ class SherpaSynthesizer(
             OfflineTtsConfig(
                 model = OfflineTtsModelConfig(
                     kokoro = OfflineTtsKokoroModelConfig(
-                        model = page.stephens.sotto.BuildConfig.MODEL_ASSET,
+                        model = modelAsset,
                         voices = "models/voices.bin",
                         tokens = "models/tokens.txt",
                         dataDir = materialize(context, "models/espeak-ng-data"),
@@ -47,8 +49,12 @@ class SherpaSynthesizer(
     override val sampleRate: Int get() = tts.sampleRate()
 
     override fun prepare(voiceId: String): EngineInfo {
-        val precision = if ("fp32" in page.stephens.sotto.BuildConfig.MODEL_ASSET) "fp32" else "int8"
-        return EngineInfo("Kokoro-82M $precision", numThreads, "sid ${sidOf(voiceId)}")
+        val variant = when {
+            modelAsset == FastKokoro.MODEL_ASSET -> "fast"
+            "fp32" in modelAsset -> "fp32"
+            else -> "int8"
+        }
+        return EngineInfo("Kokoro-82M $variant", numThreads, "sid ${sidOf(voiceId)}")
     }
 
     override fun synthesize(text: String, voiceId: String): FloatArray =

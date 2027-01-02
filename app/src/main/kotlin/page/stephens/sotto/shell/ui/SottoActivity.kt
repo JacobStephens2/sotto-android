@@ -94,7 +94,7 @@ import page.stephens.sotto.shell.service.NarrationCoordinatorProvider
 import page.stephens.sotto.shell.sync.SyncCoordinatorProvider
 import page.stephens.sotto.shell.sync.SyncState
 import page.stephens.sotto.shell.sync.isEligibleForUpload
-import page.stephens.sotto.shell.synth.PhononVoices
+import page.stephens.sotto.shell.synth.VoiceEngine
 import java.io.File
 
 private sealed class Screen {
@@ -262,17 +262,15 @@ class SottoActivity : ComponentActivity() {
         // Calibrated rate: median of this device's completed orations, else the
         // SPIKE-002 constant (the server's calibrated_rates logic, local). The fast
         // voices have no phone measurement yet, so they get no constant.
-        val fast = state.voices.any { it.selected && PhononVoices.isPhonon(it.id) }
-        val rates by produceState(mapOf(false to 0.30)) {
+        val engine = state.voices.firstOrNull { it.selected }?.let { VoiceEngine.of(it.id) } ?: VoiceEngine.KOKORO
+        val rates by produceState(mapOf(VoiceEngine.KOKORO to 0.30)) {
             value = withContext(Dispatchers.IO) {
-                listOf(false, true).mapNotNull { forFast ->
-                    val r = db.orations().completedRates(PhononVoices.PREFIX, matching = forFast).sorted()
-                    val median = r.getOrNull(r.size / 2) ?: if (forFast) null else 0.30
-                    median?.let { forFast to it }
-                }.toMap()
+                mapOf(VoiceEngine.KOKORO to 0.30) + db.orations().completedRates()
+                    .groupBy({ VoiceEngine.of(it.voiceId) }, { it.secondsPerWord })
+                    .mapValues { (_, rates) -> rates.sorted()[rates.size / 2] }
             }
         }
-        val estimate = rates[fast]?.let { "about ${"%.0f".format((state.words * it / 60).coerceAtLeast(1.0))} min to narrate" }
+        val estimate = rates[engine]?.let { "about ${"%.0f".format((state.words * it / 60).coerceAtLeast(1.0))} min to narrate" }
             ?: "not timed on this phone yet"
 
         Scaffold(topBar = { TopAppBar(title = { Text("New oration") }) }) { pad ->

@@ -13,8 +13,10 @@ import page.stephens.sotto.engine.store.OrationPublication
 import page.stephens.sotto.engine.store.SottoDatabase
 import page.stephens.sotto.shell.playback.PlaybackPersistence
 import page.stephens.sotto.shell.synth.AdtsAacEncoder
+import page.stephens.sotto.shell.synth.FastKokoro
 import page.stephens.sotto.shell.synth.PhononSynthesizer
 import page.stephens.sotto.shell.synth.SherpaSynthesizer
+import page.stephens.sotto.shell.synth.VoiceEngine
 import page.stephens.sotto.shell.synth.VoiceRouter
 import java.io.File
 
@@ -34,18 +36,19 @@ internal object NarrationCoordinatorProvider {
             NarrationCoordinator(
                 SottoDatabase.open(app), File(app.filesDir, "orations"),
                 ManagedSynthesizerFactory { profile ->
-                    VoiceRouter(
-                        openKokoro = {
-                            SherpaSynthesizer(app, numThreads = profile.threads,
+                    VoiceRouter { engine ->
+                        check(engine == VoiceEngine.KOKORO || BuildConfig.PHONON) { "This build does not carry the fast voices" }
+                        when (engine) {
+                            VoiceEngine.KOKORO -> SherpaSynthesizer(app, numThreads = profile.threads,
                                 sidOf = if (profile.measurement) { _ -> 0 } else SherpaSynthesizer.DEFAULT_SIDS)
-                        },
-                        openPhonon = {
-                            check(BuildConfig.PHONON) { "This build does not carry the fast voices" }
+                            VoiceEngine.KOKORO_FAST -> SherpaSynthesizer(app, numThreads = profile.threads,
+                                sidOf = if (profile.measurement) { _ -> 0 } else FastKokoro::sidOf,
+                                modelAsset = FastKokoro.MODEL_ASSET)
                             // A profile's threads are Kokoro's, unless the Lab measures Phonon.
-                            PhononSynthesizer(app,
+                            VoiceEngine.PHONON -> PhononSynthesizer(app,
                                 if (profile.measurement) profile.threads else PhononSynthesizer.THREADS)
-                        },
-                    )
+                        }
+                    }
                 },
                 encoderFactory = ::AdtsAacEncoder,
                 publication = publication(app),

@@ -25,6 +25,7 @@ import page.stephens.sotto.shell.sync.ServerNarrationState
 import page.stephens.sotto.shell.sync.SyncConnectionId
 import page.stephens.sotto.shell.sync.SyncCoordinator
 import page.stephens.sotto.shell.sync.SyncState
+import page.stephens.sotto.shell.synth.FastKokoro
 import page.stephens.sotto.shell.synth.PhononVoices
 
 @MainThread
@@ -302,7 +303,7 @@ internal class OrationDraft private constructor(
             "bm_george" to "George · UK male",
         )
 
-        private val localVoices = kokoroVoices + PhononVoices.offered.map { it.id to it.label }
+        private val localVoices = kokoroVoices + FastKokoro.offered + PhononVoices.offered.map { it.id to it.label }
 
         private val serverVoiceLabels = mapOf(
             "onyx" to "Onyx · deep", "alloy" to "Alloy · neutral", "nova" to "Nova · warm",

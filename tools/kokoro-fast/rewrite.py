@@ -7,7 +7,10 @@ Only standard ONNX operators come out, so any onnxruntime 1.24 build loads the r
   around MatMul, in time x channel order, where dilation is a free reshape;
 - AdaIN and the Snake activation collapse to one Mul, one Add, one Sin and one Add;
 - the vocoder's random noise becomes a stored table, so the same tokens always give the same samples;
-- weights are stored in 16 bits, and the large ones are widened only while they are in use.
+- the vocoder's and energy predictor's weights are stored in 16 bits, and the large ones are widened only while in use.
+
+The text encoders, BERT, and the duration and pitch predictors keep their exact arithmetic and 32-bit weights: with the
+noise off, rounding there moved the sound by 0.44 dB (log-mel) from the original, and rounding in the vocoder by 0.003 dB.
 """
 import math
 import re
@@ -322,22 +325,28 @@ class Vocoder:
         g.replace(n.output[0], g.op("Unsqueeze", g.op("Transpose", x, perm=[1, 0]), i0))
 
     def others(self):
-        """Every other wide convolution: decoder, pitch and energy predictor, text encoder."""
+        """The other wide convolutions whose rounding is harmless: decoder and energy predictor."""
         for n in list(self.gr.nodes):
             if n.op_type != "Conv" or not n.input[1] in self.gr.init or n.name.startswith(G):
                 continue
             a = {k.name: h.get_attribute_value(k) for k in n.attribute}
             co, ci, k = self.gr.value(n.input[1]).shape
             if a.get("group", 1) == 1 and a["strides"] == [1] and a["dilations"] == [1] and k > 2 and min(co, ci) >= 64:
-                doubled = re.search(r"decode.3|/(F0|N)\.[12]/", n.name)
-                self.generic(n.name, 15 if "text_encoder" in n.name else 80 if doubled else 40)
+                if exact(n.name):
+                    continue
+                self.generic(n.name, 80 if re.search(r"decode.3|/N\.[12]/", n.name) else 40)
 
 
-def halve(graph):
-    """Weights of 1024 values or more as fp16 with a Cast, which the runtime folds away while loading."""
+def exact(node):
+    """Is this a node of the original graph whose rounding can be heard in timing or pitch?"""
+    return not node.startswith(("/decoder/", "/N.", "/N_proj/"))
+
+
+def halve(graph, keep):
+    """Weights of 1024 values or more, except those in keep, as fp16 with a Cast. The runtime folds it away while loading."""
     first = []
     for i, t in enumerate(graph.initializer):
-        if t.data_type == TP.FLOAT and np.prod(t.dims) >= 1024:
+        if t.data_type == TP.FLOAT and np.prod(t.dims) >= 1024 and t.name not in keep:
             a = nh.to_array(t)
             if np.abs(a).max() < 6e4:
                 name = t.name
@@ -375,18 +384,19 @@ def fix_noise(g):
 def main():
     src, dst = sys.argv[1:]
     g = Graph(onnx.load(src))
+    keep = {x for n in g.nodes if exact(n.name) for x in n.input if x in g.init}
     fix_noise(g)
     v = Vocoder(g)
     v.generator()
     v.others()
     for n in g.nodes:  # the other large weights that are used once a call
-        if n.op_type in ("LSTM", "Conv"):
+        if n.op_type == "Conv" and not exact(n.name):
             for i, x in enumerate(n.input):
                 if x in g.init and np.prod(g.init[x].dims) >= 1 << 18:
                     n.input[i] = g.late(g.value(x))
     g.finish()
     assert not any(n.op_type.startswith("Random") for n in g.g.node)
-    halve(g.g)
+    halve(g.g, keep)
     onnx.save(g.m, dst)
 
 

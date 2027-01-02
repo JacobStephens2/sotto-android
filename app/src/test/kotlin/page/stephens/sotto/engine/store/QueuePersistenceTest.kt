@@ -120,15 +120,15 @@ class QueuePersistenceTest {
     }
 
     @Test
-    fun `each voice engine is calibrated on its own completed orations`() {
+    fun `completed orations give their rate with the voice that spoke them`() {
         fun done(id: String, voice: String, ms: Long, status: String = "COMPLETE") =
             db.orations().insert(row(id).copy(voiceId = voice, status = status, words = 100, narratedMs = ms))
         done("slow-1", "af_heart", 30_000)
         done("slow-2", "bm_george", 40_000)
         done("fast-1", "ph_harper", 5_000)
         done("fast-unfinished", "ph_hugh", 9_000, status = "STOPPED")
-        assertEquals(listOf(0.3, 0.4), db.orations().completedRates("ph_", matching = false).sorted())
-        assertEquals(listOf(0.05), db.orations().completedRates("ph_", matching = true))
+        assertEquals(listOf(CompletedRate("af_heart", 0.3), CompletedRate("bm_george", 0.4), CompletedRate("ph_harper", 0.05)),
+            db.orations().completedRates().sortedBy { it.voiceId })
     }
 
     private fun open(): SottoDatabase =

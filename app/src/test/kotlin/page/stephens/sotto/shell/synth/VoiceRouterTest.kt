@@ -30,7 +30,35 @@ class VoiceRouterTest {
     private fun router(
         kokoro: () -> ManagedSynthesizer = { FakeEngine("kokoro") },
         phonon: () -> ManagedSynthesizer = { FakeEngine("phonon") },
-    ) = VoiceRouter(kokoro, phonon)
+        fast: () -> ManagedSynthesizer = { FakeEngine("fast") },
+    ) = VoiceRouter {
+        when (it) {
+            VoiceEngine.KOKORO -> kokoro()
+            VoiceEngine.KOKORO_FAST -> fast()
+            VoiceEngine.PHONON -> phonon()
+        }
+    }
+
+    @Test
+    fun `the two Kokoros are never loaded together, and Phonon stays`() {
+        val router = router()
+        router.synthesize("One.", "ph_hugh")
+        router.synthesize("Two.", "af_heart")
+        events.clear()
+        router.synthesize("Three.", "kf_heart")
+        router.synthesize("Four.", "af_heart")
+        assertEquals(listOf("close kokoro", "open fast", "fast kf_heart",
+            "close fast", "open kokoro", "kokoro af_heart"), events)
+        events.clear()
+        router.close()
+        assertEquals(listOf("close phonon", "close kokoro"), events)
+    }
+
+    @Test
+    fun `a faster Kokoro id names the same voice, and unknown ids are refused`() {
+        assertEquals(SherpaSynthesizer.DEFAULT_SIDS("af_heart"), FastKokoro.sidOf("kf_heart"))
+        assertThrows(IllegalArgumentException::class.java) { FastKokoro.sidOf("kf_nobody") }
+    }
 
     @Test
     fun `each engine loads on its first voice and once`() {

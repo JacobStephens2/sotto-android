@@ -1,11 +1,11 @@
 name: fast-voices
 # The test build with the fast voices (ADR-012, proposed): an installable, debug-signed
-# `local` APK that sits beside the released app, once with int8 and once with
-# full-precision Kokoro. It publishes nothing; the APKs are artifacts of the run.
+# `local` APK that sits beside the released app, with today's Kokoro, the faster Kokoro and
+# Phonon. It publishes nothing; the APK is an artifact of the run.
 on:
   workflow_dispatch:
   push:
-    branches: [faster-engine]
+    branches: [faster-engine, kokoro-fast]
     paths-ignore: ["docs/**", "**.md"]
 permissions:
   contents: read
@@ -29,8 +29,11 @@ jobs:
           path: |
             third_party/sherpa-onnx-1.13.2.aar
             third_party/kokoro-int8-multi-lang-v1_0.tar.bz2
-            third_party/kokoro-multi-lang-v1_0/model.onnx
-          key: fast-thirdparty-${{ hashFiles('tools/fetch-third-party.sh') }}
+          key: fast-thirdparty-int8-${{ hashFiles('tools/fetch-third-party.sh') }}
+      - uses: actions/cache@v4
+        with:
+          path: third_party/kokoro-fast/model.onnx
+          key: kokoro-fast-${{ hashFiles('tools/fetch-kokoro-fast.sh', 'tools/kokoro-fast/rewrite.py', 'tools/kokoro-fast/bilinear.py') }}
       - uses: actions/cache/restore@v4
         id: phonon
         with:
@@ -49,15 +52,8 @@ jobs:
             -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
       - name: Digest regressions
         run: tools/fetch-third-party-test.sh && tools/fetch-phonon-test.sh
-      - name: Full-precision Kokoro archive (fetch-third-party.sh checks the weights)
-        run: |
-          [ -f third_party/kokoro-multi-lang-v1_0/model.onnx ] || {
-            mkdir -p third_party
-            gh release download tts-models -R k2-fsa/sherpa-onnx -p kokoro-multi-lang-v1_0.tar.bz2 -D "$RUNNER_TEMP"
-            tar xjf "$RUNNER_TEMP/kokoro-multi-lang-v1_0.tar.bz2" -C third_party kokoro-multi-lang-v1_0/model.onnx
-          }
       - name: Fetch and stage Kokoro
-        run: tools/fetch-third-party.sh
+        run: tools/fetch-third-party.sh && tools/fetch-kokoro-fast.sh
       - name: Build and stage Phonon
         run: tools/fetch-phonon.sh --host
       - name: Keep the Phonon build, whatever the steps below find
@@ -69,41 +65,74 @@ jobs:
             third_party/phonon/jniLibs
             third_party/phonon/host-x86_64
           key: ${{ steps.phonon.outputs.cache-primary-key }}
-      - name: Lint, unit tests (with the real library), int8 APK
+      - name: Lint, unit tests (with the real library), APK
         run: |
           ./gradlew --no-daemon -Pphonon lintLocalDebug testLocalDebugUnitTest assembleLocalDebug \
-            compileLocalDebugAndroidTestKotlin -Proborazzi.record=false -Proborazzi.verify=true
+            assembleLocalDebugAndroidTest -Proborazzi.record=false -Proborazzi.verify=true
           mkdir -p dist && cp app/build/outputs/apk/local/debug/*.apk dist/
-      - name: Full-precision APK
-        run: ./gradlew --no-daemon -Pphonon -Pfp32 assembleLocalDebug && cp app/build/outputs/apk/local/debug/*.apk dist/
+          cp app/build/outputs/apk/androidTest/local/debug/*.apk androidtest.apk
       - name: The real library was tested, not skipped
         run: |
           grep -h '<testsuite ' app/build/test-results/testLocalDebugUnitTest/*PhononLibraryTest.xml | tee suite.txt
           grep -q 'tests="3" skipped="0" failures="0" errors="0"' suite.txt
-      - name: Same permissions as the released local build, and both libraries inside
+      - name: Same permissions as the released local build, and every engine inside
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
           for apk in dist/*.apk; do
             id=$("$AAPT" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
-            case "$id" in page.stephens.sotto.fast | page.stephens.sotto.fast.fp32) ;; *) echo "unexpected id $id"; exit 1 ;; esac
+            case "$id" in page.stephens.sotto.fast) ;; *) echo "unexpected id $id"; exit 1 ;; esac
             # AndroidX names its own permission after the application id.
             "$AAPT" dump permissions "$apk" | sed "s/$id/page.stephens.sotto/" >permissions.txt
             tools/check-manifest-permissions.sh local --dump permissions.txt
             unzip -l "$apk" >contents.txt
             for f in lib/arm64-v8a/libptts_ffi.so lib/arm64-v8a/libjnidispatch.so lib/arm64-v8a/libsherpa-onnx-jni.so \
-              assets/phonon/model.q8.gguf assets/phonon/VERSION assets/previews/ph_harper.mp3; do
+              assets/phonon/model.q8.gguf assets/phonon/VERSION assets/previews/ph_harper.mp3 \
+              assets/models/model.int8.onnx assets/kokoro-fast/model.onnx assets/previews/kf_heart.mp3; do
               grep -q " $f$" contents.txt || { echo "missing $f in $apk"; exit 1; }
             done
           done
           (cd dist && ls -l && sha256sum *.apk | tee SHA256SUMS)
       - uses: actions/upload-artifact@v4
-        with: { name: sotto-fast-int8, path: dist/*-fast-debug.apk, if-no-files-found: error }
+        with: { name: sotto-fast, path: dist/*-fast-debug.apk, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
-        with: { name: sotto-fast-fp32, path: dist/*-fast-fp32-debug.apk, if-no-files-found: error }
+        with: { name: androidtest, path: androidtest.apk, if-no-files-found: error, retention-days: 3 }
       - name: Test report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with: { name: fast-test-results, path: app/build/test-results }
+
+  # Every engine on the real Android runtime, through the APK's own libraries. An emulator
+  # finds what cannot load or repeat; it says nothing about speed on a phone (rule 12).
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: sotto-fast, path: apk }
+      - uses: actions/download-artifact@v4
+        with: { name: androidtest, path: apk }
+      - name: Start an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          T="$ANDROID_HOME/cmdline-tools/latest/bin"; I="system-images;android-34;default;x86_64"
+          (yes || true) | "$T/sdkmanager" --install emulator platform-tools "$I" >/dev/null
+          echo no | "$T/avdmanager" create avd -n test -k "$I"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 6144 -cores 4 -partition-size 8192 >emulator.log 2>&1 &
+          "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - name: Narrate with every engine
+        run: |
+          adb() { "$ANDROID_HOME/platform-tools/adb" "$@"; }
+          adb install -r apk/sotto-local-*.apk && adb install -r -t apk/androidtest.apk
+          p=page.stephens.sotto.engine
+          adb shell am instrument -w -r -e class $p.RealPipelineTest,$p.KokoroFastPipelineTest,$p.PhononPipelineTest \
+            page.stephens.sotto.fast.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
+          grep -q '^OK (3 tests)' result.txt && ! grep -q 'INSTRUMENTATION_STATUS_CODE: -[34]' result.txt
+      - name: What the device said
+        if: failure()
+        run: tail -20 emulator.log; "$ANDROID_HOME/platform-tools/adb" logcat -d | grep -iE "AndroidRuntime|libc|sherpa|onnx|lowmemory|TestRunner" | tail -80
 
   # Constitution rule 8 on the phone's kind of processor: same chunk, same samples, also in
   # a new process. The speeds it prints are a guide, not phone numbers (rule 12).

@@ -15,8 +15,8 @@ android {
     // Off by default, so CI and releases stay int8 and untouched.
     val fp32 = project.hasProperty("fp32")
 
-    // The fast voices (-Pphonon; ADR-012, proposed): Phonon 31M beside Kokoro, staged by
-    // tools/fetch-phonon.sh. Also a SEPARATE coexisting app, and off by default, so CI's
+    // The fast voices (-Pphonon; ADR-012, proposed): Phonon 31M and a faster rewrite of
+    // Kokoro, staged by tools/fetch-phonon.sh and tools/fetch-kokoro-fast.sh. Also a SEPARATE coexisting app, and off by default, so CI's
     // main builds and releases carry Kokoro only until that decision is made.
     val phonon = project.hasProperty("phonon")
     val testSuffix = (if (phonon) ".fast" else "") + (if (fp32) ".fp32" else "")
@@ -26,7 +26,7 @@ android {
         applicationId = "page.stephens.sotto"   // the forever id (concept brief); the spike APKs had .spike and coexist
         minSdk = 29
         targetSdk = 34   // spike-only: avoids SDK-35 edge-to-edge insets work
-        versionCode = 20
+        versionCode = if (phonon) 21 else 20   // the test app counts on its own, so a new one installs over the last
         versionName = "0.4.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "MODEL_ASSET",

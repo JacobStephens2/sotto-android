@@ -60,6 +60,8 @@ data class JobLogEntity(
     val detail: String,
 )
 
+data class CompletedRate(val voiceId: String, val secondsPerWord: Double)
+
 @Dao
 interface OrationDao {
     @Query("SELECT * FROM orations WHERE id = :id")
@@ -102,11 +104,11 @@ interface OrationDao {
     fun setDownloaded(id: String, bytes: Long): Int
 
     // Per-device seconds-per-word samples for the calibrated estimate
-    // (the server's calibrated_rates, local; median taken in Kotlin). The two voice
-    // engines run at very different speeds, so each is calibrated on its own voices.
-    @Query("SELECT narratedMs * 1.0 / 1000 / words FROM orations WHERE status = 'COMPLETE' AND words >= 50 AND narratedMs > 0 " +
-        "AND (substr(voiceId, 1, length(:prefix)) = :prefix) = :matching")
-    fun completedRates(prefix: String, matching: Boolean): List<Double>
+    // (the server's calibrated_rates, local; median taken in Kotlin). The voice
+    // engines run at very different speeds, so the caller groups these by engine.
+    @Query("SELECT voiceId, narratedMs * 1.0 / 1000 / words AS secondsPerWord FROM orations " +
+        "WHERE status = 'COMPLETE' AND words >= 50 AND narratedMs > 0")
+    fun completedRates(): List<CompletedRate>
 
     @Insert
     fun insert(o: OrationEntity)

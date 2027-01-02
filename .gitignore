@@ -11,6 +11,8 @@ app/src/precision/*/models/
 # built by tools/fetch-phonon.sh; the previews beside them are committed
 app/src/phonon/assets/phonon/
 app/src/phonon/jniLibs/
+# built by tools/fetch-kokoro-fast.sh
+app/src/phonon/assets/kokoro-fast/
 
 # Kotlin daemon/build scratch
 .kotlin/
